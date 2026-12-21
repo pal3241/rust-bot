@@ -1,21 +1,22 @@
 [package]
-name="sena-rust-bot"
-version="0.1.0"
-edition="2021"
-rust-version="1.78"
-license="MIT"
+name = "sena-rust-bot"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.78"
+license = "MIT"
+
 [[bin]]
-name="sena"
-path="src/main.rs"
+name = "sena"
+path = "src/main.rs"
+
 [dependencies]
-serenity={version="0.12",default-features=false,features=["builder","cache","client","gateway","model","rustls_backend"]}
-tokio={version="1",features=["macros","rt-multi-thread","signal"]}
-reqwest={version="0.12",default-features=false,features=["json","rustls-tls"]}
-serde={version="1",features=["derive"]}
-serde_json="1"
-rusqlite={version="0.32",features=["bundled"]}
-dotenvy="0.15"
-async-trait="0.1"
-thiserror="2"
-tracing="0.1"
-tracing-subscriber={version="0.3",features=["env-filter","fmt"]}
+serenity = { version = "0.12", default-features = false, features = ["builder", "cache", "client", "gateway", "model", "rustls_backend"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dotenvy = "0.15"
+async-trait = "0.1"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
