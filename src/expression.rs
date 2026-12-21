@@ -1,0 +1,1 @@
+pub fn emoji(e:&str)->&'static str{match e.to_lowercase().as_str(){"happy"|"joy"|"excited"=>"😊","love"=>"🥰","sad"=>"🥺","angry"|"annoyed"=>"😒","confused"|"curious"=>"🤨","shy"=>"😳","smug"|"teasing"=>"😏","surprised"=>"😮","thinking"=>"🤔",_=>"✨"}}

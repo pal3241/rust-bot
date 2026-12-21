@@ -1,0 +1,12 @@
+use crate::{config::Config,error::SenaError};use reqwest::Client;use serde::{Deserialize,Serialize};use serde_json::Value;use std::time::Duration;
+#[derive(Clone)]pub struct LlmClient{http:Client,cfg:Config}
+#[derive(Clone,Serialize,Deserialize)]pub struct ChatMessage{pub role:String,#[serde(skip_serializing_if="Option::is_none")]pub content:Option<String>,#[serde(skip_serializing_if="Option::is_none")]pub tool_calls:Option<Vec<ToolCall>>,#[serde(skip_serializing_if="Option::is_none")]pub tool_call_id:Option<String>}
+#[derive(Clone,Debug,Serialize,Deserialize)]pub struct ToolCall{pub id:String,#[serde(rename="type")]pub kind:String,pub function:ToolFunction}
+#[derive(Clone,Debug,Serialize,Deserialize)]pub struct ToolFunction{pub name:String,pub arguments:String}
+#[derive(Deserialize)]struct ApiResponse{choices:Vec<Choice>}#[derive(Deserialize)]struct Choice{message:ChatMessage}
+impl LlmClient{
+ pub fn new(cfg:Config)->Result<Self,SenaError>{Ok(Self{http:Client::builder().timeout(Duration::from_secs(45)).build()?,cfg})}
+ pub async fn complete(&self,msg:&[ChatMessage],tools:&[Value])->Result<ChatMessage,SenaError>{let mut body=serde_json::json!({"model":self.cfg.model,"messages":msg,"temperature":0.7});if !tools.is_empty(){body["tools"]=Value::Array(tools.to_vec());body["tool_choice"]=Value::String("auto".into());}
+ let res=self.http.post(format!("{}/chat/completions",self.cfg.base_url.trim_end_matches('/'))).bearer_auth(&self.cfg.api_key).json(&body).send().await?;let status=res.status();let v:Value=res.json().await?;if !status.is_success(){return Err(SenaError::Provider(format!("HTTP {status}: {}",v.get("error").unwrap_or(&v))))}
+ serde_json::from_value::<ApiResponse>(v).map_err(|e|SenaError::Provider(e.to_string()))?.choices.into_iter().next().map(|c|c.message).ok_or_else(||SenaError::Provider("empty choices".into()))}
+}
