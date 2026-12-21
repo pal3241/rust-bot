@@ -1,29 +1,47 @@
 # Sena Rust Bot
 
-A Rust-first Discord AI agent. The initial scope is text chat, native LLM tool calling, SQLite memory, and contextual expressions. Voice/STT/Whisper/RVC are intentionally out of scope for now.
+Sena is being rebuilt as a Rust-native Discord AI agent. The first milestone focuses on text chat, native LLM tool calling, SQLite memory, and contextual expressions.
 
-## Status
+## Current implementation
 
-Foundation implementation is being built in small, verifiable stages. See `docs/ARCHITECTURE.md` and `docs/ROADMAP.md`.
+- Serenity Discord Gateway with mention, reply, and Sena wake-word routing.
+- OpenAI-compatible provider transport for **OpenRouter** and **NVIDIA NIM**.
+- Native function/tool calling with a configurable bounded multi-round loop.
+- Extensible Rust `Tool` trait and registry.
+- SQLite conversation history scoped per Discord user and channel.
+- Owner-only durable memory: remember, recall, and forget.
+- Contextual emoji expression selected from the model's emotion marker.
+- Tenor GIF search and sending.
+- Guild sticker discovery and native sticker sending by sticker ID.
 
 ## Requirements
 
 - Rust stable (edition 2021)
-- A Discord bot token with Message Content Intent enabled
-- An OpenRouter or NVIDIA NIM API key
+- Discord bot token with Message Content Intent enabled
+- OpenRouter or NVIDIA NIM API key
+- Optional Tenor API key for GIF search
 
-## Configuration
+## Setup
 
-Copy `.env.example` to `.env` and configure `DISCORD_TOKEN`, `LLM_PROVIDER`, and the matching provider API key. Never commit `.env`.
-
-## Run
+1. Copy `.env.example` to `.env`.
+2. Set `DISCORD_TOKEN`.
+3. Select `LLM_PROVIDER=openrouter` or `LLM_PROVIDER=nvidia_nim` and set the matching key.
+4. Set `SENA_OWNER_ID` to enable private owner memory.
+5. Optionally set `TENOR_API_KEY` for GIF search.
+6. Run:
 
 ```sh
 cargo run
 ```
 
-SQLite data is stored under `data/sena.sqlite3` by default.
+SQLite is stored at `data/sena.sqlite3` by default. Never commit `.env` or database files.
 
-## Scope boundaries
+## Agent tools
 
-The first milestone contains Discord text chat, an OpenAI-compatible provider abstraction for OpenRouter and NVIDIA NIM, a bounded tool-call loop, a registry-based tool system, private/user-scoped SQLite memory, and emoji expressions. No STT, Whisper, TTS, RVC, or voice gateway dependencies are included.
+The initial registry contains `find_gif`, `send_gif`, `list_stickers`, `use_sticker`, `remember`, `recall_memory`, and `forget_memory`. New capabilities should implement the `Tool` trait and register their JSON schema; the agent loop does not need per-tool hardcoded branches.
+
+## Deferred
+
+STT, Whisper, TTS, RVC, voice gateway, vision, music, scheduler, and dashboard are intentionally out of scope for now.
+
+See [Architecture](docs/ARCHITECTURE.md) and [Roadmap](docs/ROADMAP.md).
