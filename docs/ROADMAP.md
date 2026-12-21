@@ -10,7 +10,7 @@
 - [x] Basic emoji expression
 - [x] GIF search/send and guild sticker discovery
 - [ ] Compile and runtime verification on Linux and Termux
-- [ ] Native sticker sending
+- [x] Native sticker sending
 - [ ] Mocked provider integration tests
 
 ## Phase 2 — agent quality
