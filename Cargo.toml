@@ -8,7 +8,7 @@ license="MIT"
 name="sena"
 path="src/main.rs"
 [dependencies]
-serenity={version="0.12",default-features=false,features=["builder","client","gateway","model","rustls_backend"]}
+serenity={version="0.12",default-features=false,features=["builder","cache","client","gateway","model","rustls_backend"]}
 tokio={version="1",features=["macros","rt-multi-thread","signal"]}
 reqwest={version="0.12",default-features=false,features=["json","rustls-tls"]}
 serde={version="1",features=["derive"]}
