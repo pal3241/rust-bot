@@ -6,10 +6,11 @@
 - [x] OpenRouter and NVIDIA NIM selection
 - [x] Native tool calling with bounded multi-round execution
 - [x] Tool trait and registry
-- [x] SQLite conversation history and owner-scoped memory
+- [x] JSON-file conversation history and owner-scoped memory
+- [x] Atomic JSON file persistence
 - [x] Basic emoji expression
 - [x] GIF search/send and guild sticker discovery
-- [ ] Compile and runtime verification on Linux and Termux
+- [ ] Compile and runtime verification on Linux VPS
 - [x] Native sticker sending
 - [ ] Mocked provider integration tests
 
