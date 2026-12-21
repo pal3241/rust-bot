@@ -1,12 +1,189 @@
 use crate::error::SenaError;
-use rusqlite::{params,Connection};use std::{fs,path::Path,sync::Mutex};
-pub struct MemoryStore{db:Mutex<Connection>}
-impl MemoryStore{
- pub fn open(path:&str)->Result<Self,SenaError>{if let Some(p)=Path::new(path).parent(){if !p.as_os_str().is_empty(){fs::create_dir_all(p).map_err(|e|SenaError::Config(e.to_string()))?;}}
- let db=Connection::open(path)?;db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY,channel_id TEXT,user_id TEXT,username TEXT,role TEXT,content TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP); CREATE INDEX IF NOT EXISTS idx_msg ON messages(channel_id,id DESC); CREATE TABLE IF NOT EXISTS memories(id INTEGER PRIMARY KEY,owner_id TEXT,content TEXT,category TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP); CREATE INDEX IF NOT EXISTS idx_mem ON memories(owner_id,id DESC);")?;Ok(Self{db:Mutex::new(db)})}
- pub fn add_message(&self,ch:u64,u:u64,n:&str,r:&str,c:&str)->Result<(),SenaError>{self.db.lock().unwrap().execute("INSERT INTO messages(channel_id,user_id,username,role,content) VALUES(?1,?2,?3,?4,?5)",params![ch.to_string(),u.to_string(),n,r,c])?;Ok(())}
- pub fn history(&self,ch:u64,user:u64)->Result<Vec<(String,String)>,SenaError>{let db=self.db.lock().unwrap();let mut s=db.prepare("SELECT role,content FROM (SELECT role,content,id FROM messages WHERE channel_id=?1 AND user_id=?2 ORDER BY id DESC LIMIT 12) ORDER BY id ASC")?;let rows=s.query_map(params![ch.to_string(),user.to_string()],|r|Ok((r.get(0)?,r.get(1)?)))?;Ok(rows.collect::<Result<Vec<_>,_>>()?)}
- pub fn remember(&self,u:u64,c:&str,k:&str)->Result<(),SenaError>{self.db.lock().unwrap().execute("INSERT INTO memories(owner_id,content,category) VALUES(?1,?2,?3)",params![u.to_string(),c,k])?;Ok(())}
- pub fn recall(&self,u:u64,q:&str)->Result<Vec<String>,SenaError>{let db=self.db.lock().unwrap();let mut s=db.prepare("SELECT content FROM memories WHERE owner_id=?1 AND (?2='' OR content LIKE ?2) ORDER BY id DESC LIMIT 5")?;let p=format!("%{q}%");let rows=s.query_map(params![u.to_string(),if q.is_empty(){String::new()}else{p}],|r|r.get(0))?;Ok(rows.collect::<Result<Vec<_>,_>>()?)}
- pub fn forget(&self,u:u64,q:&str)->Result<usize,SenaError>{Ok(self.db.lock().unwrap().execute("DELETE FROM memories WHERE owner_id=?1 AND content LIKE ?2",params![u.to_string(),format!("%{q}%")])?)}
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, File, OpenOptions},
+    io::Write,
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct MemoryData {
+    messages: Vec<MessageRecord>,
+    memories: Vec<MemoryRecord>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct MessageRecord {
+    channel_id: u64,
+    user_id: u64,
+    username: String,
+    role: String,
+    content: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct MemoryRecord {
+    owner_id: u64,
+    content: String,
+    category: String,
+}
+
+pub struct MemoryStore {
+    path: PathBuf,
+    data: Mutex<MemoryData>,
+}
+
+impl MemoryStore {
+    pub fn open(path: &str) -> Result<Self, SenaError> {
+        let path = PathBuf::from(path);
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)?;
+            }
+        }
+
+        let data = if path.exists() {
+            let contents = fs::read_to_string(&path)?;
+            serde_json::from_str(&contents)?
+        } else {
+            let data = MemoryData::default();
+            Self::persist(&path, &data)?;
+            data
+        };
+
+        Ok(Self {
+            path,
+            data: Mutex::new(data),
+        })
+    }
+
+    pub fn add_message(
+        &self,
+        channel_id: u64,
+        user_id: u64,
+        username: &str,
+        role: &str,
+        content: &str,
+    ) -> Result<(), SenaError> {
+        let mut current = self.data.lock().unwrap();
+        let mut next = current.clone();
+        next.messages.push(MessageRecord {
+            channel_id,
+            user_id,
+            username: username.to_owned(),
+            role: role.to_owned(),
+            content: content.to_owned(),
+        });
+        Self::persist(&self.path, &next)?;
+        *current = next;
+        Ok(())
+    }
+
+    pub fn history(
+        &self,
+        channel_id: u64,
+        user_id: u64,
+    ) -> Result<Vec<(String, String)>, SenaError> {
+        let data = self.data.lock().unwrap();
+        let mut messages: Vec<_> = data
+            .messages
+            .iter()
+            .filter(|message| {
+                message.channel_id == channel_id && message.user_id == user_id
+            })
+            .rev()
+            .take(12)
+            .collect();
+        messages.reverse();
+
+        Ok(messages
+            .into_iter()
+            .map(|message| (message.role.clone(), message.content.clone()))
+            .collect())
+    }
+
+    pub fn remember(
+        &self,
+        owner_id: u64,
+        content: &str,
+        category: &str,
+    ) -> Result<(), SenaError> {
+        let mut current = self.data.lock().unwrap();
+        let mut next = current.clone();
+        next.memories.push(MemoryRecord {
+            owner_id,
+            content: content.to_owned(),
+            category: category.to_owned(),
+        });
+        Self::persist(&self.path, &next)?;
+        *current = next;
+        Ok(())
+    }
+
+    pub fn recall(&self, owner_id: u64, query: &str) -> Result<Vec<String>, SenaError> {
+        let data = self.data.lock().unwrap();
+        let query = query.to_lowercase();
+
+        Ok(data
+            .memories
+            .iter()
+            .rev()
+            .filter(|memory| {
+                memory.owner_id == owner_id
+                    && (query.is_empty() || memory.content.to_lowercase().contains(&query))
+            })
+            .take(5)
+            .map(|memory| memory.content.clone())
+            .collect())
+    }
+
+    pub fn forget(&self, owner_id: u64, query: &str) -> Result<usize, SenaError> {
+        let mut current = self.data.lock().unwrap();
+        let mut next = current.clone();
+        let previous_len = next.memories.len();
+        next.memories.retain(|memory| {
+            memory.owner_id != owner_id
+                || !memory.content.to_lowercase().contains(&query.to_lowercase())
+        });
+        let deleted = previous_len - next.memories.len();
+
+        if deleted > 0 {
+            Self::persist(&self.path, &next)?;
+            *current = next;
+        }
+
+        Ok(deleted)
+    }
+
+    fn persist(path: &Path, data: &MemoryData) -> Result<(), SenaError> {
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)?;
+            }
+        }
+
+        let temporary_path = path.with_extension("json.tmp");
+        let serialized = serde_json::to_vec_pretty(data)?;
+        let mut file = OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .write(true)
+            .open(&temporary_path)?;
+        file.write_all(&serialized)?;
+        file.sync_all()?;
+        drop(file);
+
+        fs::rename(&temporary_path, path)?;
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                if let Ok(directory) = File::open(parent) {
+                    let _ = directory.sync_all();
+                }
+            }
+        }
+
+        Ok(())
+    }
 }
