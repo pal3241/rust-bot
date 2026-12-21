@@ -1,6 +1,6 @@
 # Sena Rust Bot
 
-Sena is being rebuilt as a Rust-native Discord AI agent. The first milestone focuses on text chat, native LLM tool calling, SQLite memory, and contextual expressions.
+Sena is being rebuilt as a Rust-native Discord AI agent. The first milestone focuses on text chat, native LLM tool calling, JSON-file memory, and contextual expressions.
 
 ## Current implementation
 
@@ -8,8 +8,9 @@ Sena is being rebuilt as a Rust-native Discord AI agent. The first milestone foc
 - OpenAI-compatible provider transport for **OpenRouter** and **NVIDIA NIM**.
 - Native function/tool calling with a configurable bounded multi-round loop.
 - Extensible Rust `Tool` trait and registry.
-- SQLite conversation history scoped per Discord user and channel.
+- JSON-file conversation history scoped per Discord user and channel.
 - Owner-only durable memory: remember, recall, and forget.
+- Atomic file replacement to reduce the risk of a partially written memory file.
 - Contextual emoji expression selected from the model's emotion marker.
 - Tenor GIF search and sending.
 - Guild sticker discovery and native sticker sending by sticker ID.
@@ -20,6 +21,7 @@ Sena is being rebuilt as a Rust-native Discord AI agent. The first milestone foc
 - Discord bot token with Message Content Intent enabled
 - OpenRouter or NVIDIA NIM API key
 - Optional Tenor API key for GIF search
+- A writable, persistent directory for the JSON memory file
 
 ## Setup
 
@@ -34,7 +36,11 @@ Sena is being rebuilt as a Rust-native Discord AI agent. The first milestone foc
 cargo run
 ```
 
-SQLite is stored at `data/sena.sqlite3` by default. Never commit `.env` or database files.
+Memory is stored at `data/sena.json` by default. The file is created automatically on first launch. Never commit `.env` or runtime data files. On a VPS, ensure the `data/` directory is on persistent storage and included in backups.
+
+## Storage notes
+
+Sena does not require SQLite or a hosted database. JSON is suitable for a small, low-traffic bot. The entire data file is loaded into memory and rewritten after each change, so it is not intended for large message archives or heavy concurrent traffic. Keep the file private and back it up.
 
 ## Agent tools
 
