@@ -104,3 +104,56 @@ mod tests {
         assert!(evaluate("sqrt(-1)").is_err());
     }
 }
+
+
+/// Return both square roots of a finite complex number.
+pub fn complex_square_roots(real: f64, imaginary: f64) -> Result<[(f64, f64); 2], String> {
+    if !real.is_finite() || !imaginary.is_finite() {
+        return Err("complex components must be finite real numbers".into());
+    }
+    let z = num_complex::Complex64::new(real, imaginary);
+    let root = z.sqrt();
+    let other = -root;
+    if !root.re.is_finite() || !root.im.is_finite() {
+        return Err("complex square root is outside the supported numeric range".into());
+    }
+    let tolerance = 1.0e-10 * (1.0 + real.abs() + imaginary.abs());
+    for candidate in [root, other] {
+        let squared = candidate * candidate;
+        if (squared.re - real).abs() > tolerance || (squared.im - imaginary).abs() > tolerance {
+            return Err("internal verification of complex square root failed".into());
+        }
+    }
+    Ok([(root.re, root.im), (other.re, other.im)])
+}
+
+#[cfg(test)]
+mod complex_tests {
+    use super::complex_square_roots;
+
+    #[test]
+    fn solves_requested_complex_square_root() {
+        let roots = complex_square_roots(-5.0, -12.0).unwrap();
+        let expected = [(2.0, -3.0), (-2.0, 3.0)];
+        for (actual, expected) in roots.iter().zip(expected) {
+            assert!((actual.0 - expected.0).abs() < 1e-12);
+            assert!((actual.1 - expected.1).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn handles_pure_real_and_pure_imaginary_values() {
+        let negative_real = complex_square_roots(-4.0, 0.0).unwrap();
+        assert!(negative_real[0].0.abs() < 1e-12);
+        assert!((negative_real[0].1.abs() - 2.0).abs() < 1e-12);
+        let positive_real = complex_square_roots(9.0, 0.0).unwrap();
+        assert!((positive_real[0].0.abs() - 3.0).abs() < 1e-12);
+        assert!(positive_real[0].1.abs() < 1e-12);
+    }
+
+    #[test]
+    fn rejects_non_finite_components() {
+        assert!(complex_square_roots(f64::NAN, 1.0).is_err());
+        assert!(complex_square_roots(1.0, f64::INFINITY).is_err());
+    }
+}
