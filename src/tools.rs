@@ -76,7 +76,7 @@ fn find_klipy_media_url_in_children(v:&Value)->Option<String>{
    for (key,value) in map{
     if matches!(key.as_str(),"url"|"src"|"gif_url"|"media_url"){
      if let Some(url)=value.as_str(){
-      if url.starts_with("https://") && (url.contains("klipy.com") || url.contains("klipy.net")){return Some(url.to_owned())}
+      if valid_klipy_url(url){return Some(url.to_owned())}
      }
     }
     if let Some(found)=find_klipy_media_url_in_children(value){return Some(found)}
