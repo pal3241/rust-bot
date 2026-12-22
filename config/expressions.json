@@ -1,0 +1,176 @@
+{
+  "policy": {
+    "top_k": 3,
+    "min_candidate_score": 0.42
+  },
+  "assets": [
+    {
+      "id": "happy_smile",
+      "kind": "emoji",
+      "value": "😊",
+      "emotion": "happy",
+      "intents": [
+        "greeting",
+        "approval",
+        "celebration",
+        "comfort"
+      ],
+      "min_intensity": 0.2,
+      "max_intensity": 1,
+      "tags": [
+        "warm",
+        "positive"
+      ],
+      "priority": 0.8,
+      "owner_affinity": 0.7,
+      "safe": true
+    },
+    {
+      "id": "love_face",
+      "kind": "emoji",
+      "value": "🥰",
+      "emotion": "love",
+      "intents": [
+        "affection",
+        "thanks",
+        "comfort"
+      ],
+      "min_intensity": 0.4,
+      "max_intensity": 1,
+      "tags": [
+        "affection"
+      ],
+      "priority": 0.9,
+      "owner_affinity": 0.9,
+      "safe": true
+    },
+    {
+      "id": "sad_face",
+      "kind": "emoji",
+      "value": "🥺",
+      "emotion": "sad",
+      "intents": [
+        "comfort",
+        "apology",
+        "sadness"
+      ],
+      "min_intensity": 0.2,
+      "max_intensity": 1,
+      "tags": [
+        "soft"
+      ],
+      "priority": 0.8,
+      "owner_affinity": 0.7,
+      "safe": true
+    },
+    {
+      "id": "annoyed_face",
+      "kind": "emoji",
+      "value": "😒",
+      "emotion": "annoyed",
+      "intents": [
+        "teasing",
+        "disagreement"
+      ],
+      "min_intensity": 0.3,
+      "max_intensity": 1,
+      "tags": [
+        "dry"
+      ],
+      "priority": 0.6,
+      "owner_affinity": 0.5,
+      "safe": true
+    },
+    {
+      "id": "curious_face",
+      "kind": "emoji",
+      "value": "🤨",
+      "emotion": "curious",
+      "intents": [
+        "question",
+        "investigation"
+      ],
+      "min_intensity": 0.2,
+      "max_intensity": 1,
+      "tags": [
+        "curious"
+      ],
+      "priority": 0.8,
+      "owner_affinity": 0.6,
+      "safe": true
+    },
+    {
+      "id": "shy_face",
+      "kind": "emoji",
+      "value": "😳",
+      "emotion": "shy",
+      "intents": [
+        "affection",
+        "embarrassment"
+      ],
+      "min_intensity": 0.2,
+      "max_intensity": 0.9,
+      "tags": [
+        "shy"
+      ],
+      "priority": 0.7,
+      "owner_affinity": 0.8,
+      "safe": true
+    },
+    {
+      "id": "smug_face",
+      "kind": "emoji",
+      "value": "😏",
+      "emotion": "smug",
+      "intents": [
+        "teasing",
+        "confidence"
+      ],
+      "min_intensity": 0.3,
+      "max_intensity": 1,
+      "tags": [
+        "playful"
+      ],
+      "priority": 0.7,
+      "owner_affinity": 0.7,
+      "safe": true
+    },
+    {
+      "id": "thinking_face",
+      "kind": "emoji",
+      "value": "🤔",
+      "emotion": "thinking",
+      "intents": [
+        "analysis",
+        "question",
+        "uncertainty"
+      ],
+      "min_intensity": 0.2,
+      "max_intensity": 1,
+      "tags": [
+        "thoughtful"
+      ],
+      "priority": 0.8,
+      "owner_affinity": 0.6,
+      "safe": true
+    },
+    {
+      "id": "surprised_face",
+      "kind": "emoji",
+      "value": "😮",
+      "emotion": "surprised",
+      "intents": [
+        "surprise",
+        "discovery"
+      ],
+      "min_intensity": 0.3,
+      "max_intensity": 1,
+      "tags": [
+        "reactive"
+      ],
+      "priority": 0.7,
+      "owner_affinity": 0.5,
+      "safe": true
+    }
+  ]
+}
