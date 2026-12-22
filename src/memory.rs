@@ -1,189 +1,118 @@
 use crate::error::SenaError;
-use serde::{Deserialize, Serialize};
-use std::{
-    fs::{self, File, OpenOptions},
-    io::Write,
-    path::{Path, PathBuf},
-    sync::Mutex,
-};
+use rusqlite::{params, Connection, OptionalExtension};
+use std::{fs, path::PathBuf};
 
-#[derive(Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
-struct MemoryData {
-    messages: Vec<MessageRecord>,
-    memories: Vec<MemoryRecord>,
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-struct MessageRecord {
-    channel_id: u64,
-    user_id: u64,
-    username: String,
-    role: String,
-    content: String,
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-struct MemoryRecord {
-    owner_id: u64,
-    content: String,
-    category: String,
-}
-
-pub struct MemoryStore {
-    path: PathBuf,
-    data: Mutex<MemoryData>,
-}
+pub struct MemoryStore { path: PathBuf }
 
 impl MemoryStore {
     pub fn open(path: &str) -> Result<Self, SenaError> {
         let path = PathBuf::from(path);
         if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent)?;
-            }
+            if !parent.as_os_str().is_empty() { fs::create_dir_all(parent)?; }
         }
+        let store = Self { path };
+        store.with_db(|db| {
+            db.execute_batch("PRAGMA journal_mode=WAL;
+                PRAGMA foreign_keys=ON;
+                CREATE TABLE IF NOT EXISTS messages (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    channel_id TEXT NOT NULL,
+                    user_id TEXT NOT NULL,
+                    username TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                );
+                CREATE INDEX IF NOT EXISTS idx_messages_channel_user_id
+                    ON messages(channel_id, user_id, id);
+                CREATE TABLE IF NOT EXISTS memories (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    owner_id TEXT NOT NULL,
+                    category TEXT NOT NULL DEFAULT 'fact',
+                    content TEXT NOT NULL,
+                    normalized_content TEXT NOT NULL,
+                    importance REAL NOT NULL DEFAULT 0.5,
+                    confidence REAL NOT NULL DEFAULT 1.0,
+                    source TEXT NOT NULL DEFAULT 'explicit',
+                    visibility TEXT NOT NULL DEFAULT 'private',
+                    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+                    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+                    last_accessed_at TEXT,
+                    access_count INTEGER NOT NULL DEFAULT 0,
+                    active INTEGER NOT NULL DEFAULT 1,
+                    pinned INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE INDEX IF NOT EXISTS idx_memories_owner_active
+                    ON memories(owner_id, active, id);")?;
+            Ok(())
+        })?;
+        Ok(store)
+    }
 
-        let data = if path.exists() {
-            let contents = fs::read_to_string(&path)?;
-            serde_json::from_str(&contents)?
-        } else {
-            let data = MemoryData::default();
-            Self::persist(&path, &data)?;
-            data
-        };
-
-        Ok(Self {
-            path,
-            data: Mutex::new(data),
+    fn with_db<T: Send + 'static>(&self, f: impl FnOnce(&Connection) -> Result<T, SenaError> + Send + 'static) -> Result<T, SenaError> {
+        let path = self.path.clone();
+        tokio::task::block_in_place(|| {
+            let db = Connection::open(path)?;
+            db.busy_timeout(std::time::Duration::from_secs(5))?;
+            f(&db)
         })
     }
 
-    pub fn add_message(
-        &self,
-        channel_id: u64,
-        user_id: u64,
-        username: &str,
-        role: &str,
-        content: &str,
-    ) -> Result<(), SenaError> {
-        let mut current = self.data.lock().unwrap();
-        let mut next = current.clone();
-        next.messages.push(MessageRecord {
-            channel_id,
-            user_id,
-            username: username.to_owned(),
-            role: role.to_owned(),
-            content: content.to_owned(),
-        });
-        Self::persist(&self.path, &next)?;
-        *current = next;
-        Ok(())
+    pub async fn add_message(&self, channel_id:u64, user_id:u64, username:&str, role:&str, content:&str) -> Result<(),SenaError> {
+        let path=self.path.clone(); let username=username.to_owned(); let role=role.to_owned(); let content=content.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let db=Connection::open(path)?; db.busy_timeout(std::time::Duration::from_secs(5))?;
+            db.execute("INSERT INTO messages(channel_id,user_id,username,role,content) VALUES(?1,?2,?3,?4,?5)",
+                params![channel_id.to_string(),user_id.to_string(),username,role,content])?;
+            db.execute("DELETE FROM messages WHERE channel_id=?1 AND user_id=?2 AND id NOT IN
+                (SELECT id FROM messages WHERE channel_id=?1 AND user_id=?2 ORDER BY id DESC LIMIT 100)",
+                params![channel_id.to_string(),user_id.to_string()])?;
+            Ok::<_,SenaError>(())
+        }).await.map_err(|e|SenaError::Tool(format!("memory worker failed: {e}")))?
     }
 
-    pub fn history(
-        &self,
-        channel_id: u64,
-        user_id: u64,
-    ) -> Result<Vec<(String, String)>, SenaError> {
-        let data = self.data.lock().unwrap();
-        let mut messages: Vec<_> = data
-            .messages
-            .iter()
-            .filter(|message| {
-                message.channel_id == channel_id && message.user_id == user_id
-            })
-            .rev()
-            .take(12)
-            .collect();
-        messages.reverse();
-
-        Ok(messages
-            .into_iter()
-            .map(|message| (message.role.clone(), message.content.clone()))
-            .collect())
+    pub async fn history(&self, channel_id:u64, user_id:u64) -> Result<Vec<(String,String)>,SenaError> {
+        let path=self.path.clone();
+        tokio::task::spawn_blocking(move || {
+            let db=Connection::open(path)?;
+            let mut stmt=db.prepare("SELECT role,content FROM messages WHERE channel_id=?1 AND user_id=?2 ORDER BY id DESC LIMIT 12")?;
+            let mut rows=stmt.query(params![channel_id.to_string(),user_id.to_string()])?;
+            let mut out=Vec::new();
+            while let Some(row)=rows.next()? { out.push((row.get(0)?,row.get(1)?)); }
+            out.reverse(); Ok::<_,SenaError>(out)
+        }).await.map_err(|e|SenaError::Tool(format!("memory worker failed: {e}")))?
     }
 
-    pub fn remember(
-        &self,
-        owner_id: u64,
-        content: &str,
-        category: &str,
-    ) -> Result<(), SenaError> {
-        let mut current = self.data.lock().unwrap();
-        let mut next = current.clone();
-        next.memories.push(MemoryRecord {
-            owner_id,
-            content: content.to_owned(),
-            category: category.to_owned(),
-        });
-        Self::persist(&self.path, &next)?;
-        *current = next;
-        Ok(())
+    pub async fn remember(&self, owner_id:u64, content:&str, category:&str) -> Result<(),SenaError> {
+        let path=self.path.clone(); let content=content.trim().to_owned(); let category=category.to_owned();
+        let normalized=content.to_lowercase();
+        tokio::task::spawn_blocking(move || {
+            let db=Connection::open(path)?;
+            db.execute("INSERT INTO memories(owner_id,category,content,normalized_content) VALUES(?1,?2,?3,?4)",
+                params![owner_id.to_string(),category,content,normalized])?;
+            Ok::<_,SenaError>(())
+        }).await.map_err(|e|SenaError::Tool(format!("memory worker failed: {e}")))?
     }
 
-    pub fn recall(&self, owner_id: u64, query: &str) -> Result<Vec<String>, SenaError> {
-        let data = self.data.lock().unwrap();
-        let query = query.to_lowercase();
-
-        Ok(data
-            .memories
-            .iter()
-            .rev()
-            .filter(|memory| {
-                memory.owner_id == owner_id
-                    && (query.is_empty() || memory.content.to_lowercase().contains(&query))
-            })
-            .take(5)
-            .map(|memory| memory.content.clone())
-            .collect())
+    pub async fn recall(&self, owner_id:u64, query:&str) -> Result<Vec<String>,SenaError> {
+        let path=self.path.clone(); let query=query.to_lowercase();
+        tokio::task::spawn_blocking(move || {
+            let db=Connection::open(path)?;
+            let mut stmt=db.prepare("SELECT id,content FROM memories WHERE owner_id=?1 AND active=1 AND (?2='' OR normalized_content LIKE '%'||?2||'%') ORDER BY pinned DESC, importance DESC, id DESC LIMIT 5")?;
+            let rows=stmt.query_map(params![owner_id.to_string(),query],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?)))?;
+            let mut out=Vec::new();
+            for row in rows { let (id,content)=row?; db.execute("UPDATE memories SET access_count=access_count+1,last_accessed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1",[id])?; out.push(content); }
+            Ok::<_,SenaError>(out)
+        }).await.map_err(|e|SenaError::Tool(format!("memory worker failed: {e}")))?
     }
 
-    pub fn forget(&self, owner_id: u64, query: &str) -> Result<usize, SenaError> {
-        let mut current = self.data.lock().unwrap();
-        let mut next = current.clone();
-        let previous_len = next.memories.len();
-        next.memories.retain(|memory| {
-            memory.owner_id != owner_id
-                || !memory.content.to_lowercase().contains(&query.to_lowercase())
-        });
-        let deleted = previous_len - next.memories.len();
-
-        if deleted > 0 {
-            Self::persist(&self.path, &next)?;
-            *current = next;
-        }
-
-        Ok(deleted)
-    }
-
-    fn persist(path: &Path, data: &MemoryData) -> Result<(), SenaError> {
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent)?;
-            }
-        }
-
-        let temporary_path = path.with_extension("json.tmp");
-        let serialized = serde_json::to_vec_pretty(data)?;
-        let mut file = OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .write(true)
-            .open(&temporary_path)?;
-        file.write_all(&serialized)?;
-        file.sync_all()?;
-        drop(file);
-
-        fs::rename(&temporary_path, path)?;
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
-                if let Ok(directory) = File::open(parent) {
-                    let _ = directory.sync_all();
-                }
-            }
-        }
-
-        Ok(())
+    pub async fn forget(&self, owner_id:u64, query:&str) -> Result<usize,SenaError> {
+        let path=self.path.clone(); let query=query.trim().to_lowercase();
+        if query.chars().count()<3 { return Err(SenaError::Tool("query too short".into())); }
+        tokio::task::spawn_blocking(move || {
+            let db=Connection::open(path)?;
+            let changed=db.execute("UPDATE memories SET active=0,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE owner_id=?1 AND active=1 AND normalized_content LIKE '%'||?2||'%'",params![owner_id.to_string(),query])?;
+            Ok::<_,SenaError>(changed)
+        }).await.map_err(|e|SenaError::Tool(format!("memory worker failed: {e}")))?
     }
 }
