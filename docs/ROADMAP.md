@@ -1,6 +1,9 @@
 # Roadmap
 
 ## Phase 1 — text agent
+- [x] Redact KLIPY request URLs from request errors
+- [x] Disable implicit mention parsing for model replies
+- [x] Split long Discord replies below the 2000-character limit
 - [x] Rust crate and configuration
 - [x] Serenity text gateway
 - [x] OpenRouter and NVIDIA NIM selection
