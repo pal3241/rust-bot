@@ -7,6 +7,12 @@ use crate::{config::Config,error::SenaError};use reqwest::Client;use serde::{Des
 impl LlmClient{
  pub fn new(cfg:Config)->Result<Self,SenaError>{Ok(Self{http:Client::builder().timeout(Duration::from_secs(45)).build()?,cfg})}
  pub async fn complete(&self,msg:&[ChatMessage],tools:&[Value])->Result<ChatMessage,SenaError>{let mut body=serde_json::json!({"model":self.cfg.model,"messages":msg,"temperature":0.7});if !tools.is_empty(){body["tools"]=Value::Array(tools.to_vec());body["tool_choice"]=Value::String("auto".into());}
- let res=self.http.post(format!("{}/chat/completions",self.cfg.base_url.trim_end_matches('/'))).bearer_auth(&self.cfg.api_key).json(&body).send().await?;let status=res.status();let v:Value=res.json().await?;if !status.is_success(){return Err(SenaError::Provider(format!("HTTP {status}: {}",v.get("error").unwrap_or(&v))))}
+ let res=self.http.post(format!("{}/chat/completions",self.cfg.base_url.trim_end_matches('/'))).bearer_auth(&self.cfg.api_key).json(&body).send().await?;let status=res.status();
+ let raw=res.text().await?;
+ let v:Value=serde_json::from_str(&raw).map_err(|e|{
+  let preview:String=raw.chars().take(800).collect();
+  SenaError::Provider(format!("HTTP {status}: invalid JSON response: {e}; body: {preview}"))
+ })?;
+ if !status.is_success(){return Err(SenaError::Provider(format!("HTTP {status}: {}",v.get("error").unwrap_or(&v))))}
  serde_json::from_value::<ApiResponse>(v).map_err(|e|SenaError::Provider(e.to_string()))?.choices.into_iter().next().map(|c|c.message).ok_or_else(||SenaError::Provider("empty choices".into()))}
 }
