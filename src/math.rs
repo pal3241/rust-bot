@@ -79,6 +79,9 @@ mod tests {
         assert_eq!(evaluate("(125 * 48) / 6").unwrap(), "1000");
         assert_eq!(evaluate("2 + 3 * 4").unwrap(), "14");
         assert_eq!(evaluate("2^10").unwrap(), "1024");
+        assert_eq!(evaluate("10 % 3").unwrap(), "1");
+        assert_eq!(evaluate("min2(8, 3)").unwrap(), "3");
+        assert_eq!(evaluate("max2(8, 3)").unwrap(), "8");
     }
 
     #[test]
@@ -87,6 +90,7 @@ mod tests {
         assert_eq!(evaluate("factorial(5)").unwrap(), "120");
         assert_eq!(evaluate("percent(250, 15)").unwrap(), "37.5");
         assert_eq!(evaluate("sin_deg(30)").unwrap(), "0.5");
+        assert_eq!(evaluate("sin(pi / 2)").unwrap(), "1");
         assert_eq!(evaluate("pi").unwrap(), format!("{:.12}", std::f64::consts::PI).trim_end_matches('0').trim_end_matches('.'));
     }
 
