@@ -36,7 +36,7 @@ Sena is being rebuilt as a Rust-native Discord AI agent. The first milestone foc
 cargo run
 ```
 
-Memory is stored at `data/sena.json` by default. The file is created automatically on first launch. Never commit `.env` or runtime data files. On a VPS, ensure the `data/` directory is on persistent storage and included in backups.
+Memory is stored at `data/sena.sqlite` by default. The database is created automatically on first launch. If your existing `.env` still sets `MEMORY_FILE=data/sena.json`, change it to `MEMORY_FILE=data/sena.sqlite` before starting this version; the old JSON file is left untouched. Never commit `.env` or runtime data files. On a VPS, ensure the `data/` directory is on persistent storage and included in backups.
 
 KLIPY test keys are limited to 100 API requests per hour. Create a key in the [KLIPY Partner Panel](https://partner.klipy.com/). KLIPY requires attribution. Note that its integration policy says custom server-side requests require prior approval; confirm that a Discord bot backend is permitted with KLIPY before production use.\n\n## Storage notes
 
@@ -44,7 +44,7 @@ SQLite is embedded and requires no hosted database. WAL mode is enabled. Convers
 
 ## Agent tools
 
-The initial registry contains `find_gif`, `send_gif`, `list_stickers`, `use_sticker`, `remember`, `recall_memory`, and `forget_memory`. New capabilities should implement the `Tool` trait and register their JSON schema; the agent loop does not need per-tool hardcoded branches.
+The registry contains `find_gif`, `send_gif`, `list_stickers`, `use_sticker`, `remember`, `recall_memory`, `forget_memory`, `get_time`, `react_message`, and `use_emoji`. New capabilities should implement the `Tool` trait and register their JSON schema; the agent loop does not need per-tool hardcoded branches.
 
 ## Deferred
 
