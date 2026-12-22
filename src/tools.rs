@@ -135,9 +135,8 @@ struct ReactMessage;
    if raw.chars().any(char::is_control){return Err(SenaError::Tool("invalid Unicode emoji".into()))}
    ReactionType::Unicode(raw.to_owned())
   };
-  c.channel.message(&c.discord.http,MessageId::new(id)).await.map_err(|e|SenaError::Tool(format!("cannot access target message: {e}")))?;
-  c.channel.message(&c.discord.http,MessageId::new(id)).await.map_err(|e|SenaError::Tool(e.to_string()))?
-   .react(&c.discord.http,reaction).await.map_err(|e|SenaError::Tool(format!("reaction failed: {e}")))?;
+  let target=c.channel.message(&c.discord.http,MessageId::new(id)).await.map_err(|e|SenaError::Tool(format!("cannot access target message: {e}")))?;
+  target.react(&c.discord.http,reaction).await.map_err(|e|SenaError::Tool(format!("reaction failed: {e}")))?;
   Ok("Reaction added.".into())
  }
 }
