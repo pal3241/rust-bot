@@ -38,9 +38,9 @@ fn find_klipy_media_url(v:&Value)->Option<String>{
   &["file","hd","gif","url"][..],&["file","md","gif","url"],&["file","sm","gif","url"],
   &["media_formats","gif","url"],&["gif","url"],&["url"],&["src"]
  ]{
-  let mut node=v;
-  for key in path{node=node.get(*key)?;}
-  if let Some(url)=node.as_str(){
+  let mut node=Some(v);
+  for key in path{node=node.and_then(|value|value.get(*key));}
+  if let Some(url)=node.and_then(Value::as_str){
    if url.starts_with("https://") && (url.contains("klipy.com") || url.contains("klipy.net")){return Some(url.to_owned())}
   }
  }
