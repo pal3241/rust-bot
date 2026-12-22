@@ -9,16 +9,16 @@
 - [x] OpenRouter and NVIDIA NIM selection
 - [x] Native tool calling with bounded multi-round execution
 - [x] Tool trait and registry
-- [x] JSON-file conversation history and owner-scoped memory
-- [x] Atomic JSON file persistence
-- [x] Basic emoji expression
+- [x] SQLite WAL conversation history and owner-scoped memory
+- [x] Bounded SQLite history and soft-delete owner memories
+- [x] Catalog-scored emoji expression and use_emoji tool
 - [x] GIF search/send and guild sticker discovery
 - [ ] Compile and runtime verification on Linux VPS
 - [x] Native sticker sending
 - [ ] Mocked provider integration tests
 
 ## Phase 2 — agent quality
-- [ ] Per-user session isolation
+- [x] Per-channel session ownership, 10-minute timeout, quiet mode and stop command
 - [ ] Memory extraction and explicit memory intent
 - [ ] Tool permission tiers, timeouts and audit logs
 - [ ] GIF provider abstraction and local fallback
@@ -27,7 +27,7 @@
 
 ## Phase 3 — extensibility
 - [ ] External module contract
-- [ ] Reactions, message search and thread tools
+- [x] Message reaction tool (Unicode and custom emoji)\n- [ ] Message search and thread tools
 - [ ] Provider fallback and model routing
 - [ ] Observability
 
