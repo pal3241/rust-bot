@@ -12,7 +12,7 @@ Sena is being rebuilt as a Rust-native Discord AI agent. The first milestone foc
 - Owner-only durable memory: remember, recall, and forget.
 - Atomic file replacement to reduce the risk of a partially written memory file.
 - Contextual emoji expression selected from the model's emotion marker.
-- Tenor GIF search and sending.
+- KLIPY GIF search and sending, with Search KLIPY attribution.
 - Guild sticker discovery and native sticker sending by sticker ID.
 
 ## Requirements
@@ -20,7 +20,7 @@ Sena is being rebuilt as a Rust-native Discord AI agent. The first milestone foc
 - Rust stable (edition 2021)
 - Discord bot token with Message Content Intent enabled
 - OpenRouter or NVIDIA NIM API key
-- Optional Tenor API key for GIF search
+- Optional KLIPY API key for GIF search
 - A writable, persistent directory for the JSON memory file
 
 ## Setup
@@ -29,7 +29,7 @@ Sena is being rebuilt as a Rust-native Discord AI agent. The first milestone foc
 2. Set `DISCORD_TOKEN`.
 3. Select `LLM_PROVIDER=openrouter` or `LLM_PROVIDER=nvidia_nim` and set the matching key.
 4. Set `SENA_OWNER_ID` to enable private owner memory.
-5. Optionally set `TENOR_API_KEY` for GIF search.
+5. Optionally set `KLIPY_API_KEY` for GIF search.
 6. Run:
 
 ```sh
@@ -38,7 +38,7 @@ cargo run
 
 Memory is stored at `data/sena.json` by default. The file is created automatically on first launch. Never commit `.env` or runtime data files. On a VPS, ensure the `data/` directory is on persistent storage and included in backups.
 
-## Storage notes
+KLIPY test keys are limited to 100 API requests per hour. Create a key in the [KLIPY Partner Panel](https://partner.klipy.com/). KLIPY requires attribution. Note that its integration policy says custom server-side requests require prior approval; confirm that a Discord bot backend is permitted with KLIPY before production use.\n\n## Storage notes
 
 Sena does not require SQLite or a hosted database. JSON is suitable for a small, low-traffic bot. The entire data file is loaded into memory and rewritten after each change, so it is not intended for large message archives or heavy concurrent traffic. Keep the file private and back it up.
 
