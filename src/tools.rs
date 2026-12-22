@@ -18,7 +18,11 @@ struct GifSearch{key:Option<String>}
    .query(&[("q",q),("page","1"),("per_page","5"),("locale","id_ID")])
    .send().await?;
   let status=response.status();
-  let body:Value=response.json().await?;
+  let raw=response.text().await?;
+  let body:Value=serde_json::from_str(&raw).map_err(|e|{
+   let preview:String=raw.chars().take(800).collect();
+   SenaError::Tool(format!("KLIPY HTTP {status}: invalid JSON response: {e}; body: {preview}"))
+  })?;
   if !status.is_success(){return Err(SenaError::Tool(format!("KLIPY HTTP {status}: {}",body.get("message").or_else(||body.get("error")).unwrap_or(&body))))}
   let items=body["data"].as_array().or_else(||body["results"].as_array())
    .ok_or_else(||SenaError::Tool(format!("unexpected KLIPY response: {}",body)))?;
