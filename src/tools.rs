@@ -174,3 +174,20 @@ struct UseEmoji;
   crate::expression::select_emoji(emotion,intent,intensity).ok_or_else(||SenaError::Tool("no safe expression matched that emotion and intent".into()))
  }
 }
+
+#[cfg(test)]
+mod tests{
+ use super::{valid_klipy_url,enforce_asset_cooldown};
+ #[test]
+ fn rejects_lookalike_klipy_hosts(){
+  assert!(valid_klipy_url("https://media.klipy.com/example.gif"));
+  assert!(!valid_klipy_url("https://klipy.com.attacker.invalid/example.gif"));
+  assert!(!valid_klipy_url("http://klipy.com/example.gif"));
+ }
+ #[test]
+ fn enforces_channel_and_asset_cooldowns(){
+  let channel=987654321;
+  assert!(enforce_asset_cooldown(channel,"test","asset-a",30,180).is_ok());
+  assert!(enforce_asset_cooldown(channel,"test","asset-b",30,180).is_err());
+ }
+}
