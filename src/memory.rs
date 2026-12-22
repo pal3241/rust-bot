@@ -1,5 +1,5 @@
 use crate::error::SenaError;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection};
 use std::{fs, path::PathBuf};
 
 pub struct MemoryStore { path: PathBuf }
