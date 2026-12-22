@@ -49,3 +49,6 @@
 - [ ] Backup/restore and schema migration tests
 
 Deferred: dashboard, music, STT, Whisper, TTS, RVC, voice and vision.
+
+
+See [Architecture Plan](ARCHITECTURE_PLAN.md) for the complete tool catalog, architecture, safety requirements, optimization strategy, and acceptance criteria.
