@@ -77,3 +77,16 @@ fn split_discord_message(input:&str,limit:usize)->Vec<String>{
  if chunks.is_empty(){chunks.push(String::new());}
  chunks
 }
+
+#[cfg(test)]
+mod tests{
+ use super::split_discord_message;
+ #[test]
+ fn chunks_stay_under_discord_limit(){
+  let input="🙂".repeat(4000);
+  let chunks=split_discord_message(&input,1900);
+  assert!(chunks.len()>1);
+  assert!(chunks.iter().all(|s|s.chars().count()<=1900));
+  assert_eq!(chunks.concat(),input);
+ }
+}
