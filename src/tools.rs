@@ -2,7 +2,7 @@ use crate::{config::Config,error::SenaError,memory::MemoryStore};use async_trait
 pub struct ToolContext{pub discord:Context,pub channel:ChannelId,pub guild:Option<GuildId>,pub user:u64,pub input:String}
 #[async_trait]pub trait Tool:Send+Sync{fn name(&self)->&'static str;fn description(&self)->&'static str;fn schema(&self)->Value;async fn run(&self,c:&ToolContext,a:Value)->Result<String,SenaError>;}
 pub struct ToolRegistry{map:HashMap<String,Arc<dyn Tool>>}
-impl ToolRegistry{pub fn new(m:Arc<MemoryStore>,c:Config)->Self{let mut s=Self{map:HashMap::new()};s.register(Arc::new(GifSearch{key:c.klipy_api_key.clone()}));s.register(Arc::new(GifSend));s.register(Arc::new(StickerList));s.register(Arc::new(UseSticker));s.register(Arc::new(Remember{m:m.clone(),c:c.clone()}));s.register(Arc::new(Recall{m:m.clone(),c:c.clone()}));s.register(Arc::new(Forget{m,c}));s.register(Arc::new(GetTime));s.register(Arc::new(ReactMessage));s.register(Arc::new(UseEmoji));s.register(Arc::new(Math));s}pub fn register(&mut self,t:Arc<dyn Tool>){self.map.insert(t.name().into(),t);}pub fn schemas(&self)->Vec<Value>{self.map.values().map(|t|json!({"type":"function","function":{"name":t.name(),"description":t.description(),"parameters":t.schema()}})).collect()}pub async fn call(&self,n:&str,c:&ToolContext,a:Value)->Result<String,SenaError>{self.map.get(n).ok_or_else(||SenaError::Tool(format!("unknown tool {n}")))?.run(c,a).await}}
+impl ToolRegistry{pub fn new(m:Arc<MemoryStore>,c:Config)->Self{let mut s=Self{map:HashMap::new()};s.register(Arc::new(GifSearch{key:c.klipy_api_key.clone()}));s.register(Arc::new(GifSend));s.register(Arc::new(StickerList));s.register(Arc::new(UseSticker));s.register(Arc::new(Remember{m:m.clone(),c:c.clone()}));s.register(Arc::new(Recall{m:m.clone(),c:c.clone()}));s.register(Arc::new(Forget{m,c}));s.register(Arc::new(GetTime));s.register(Arc::new(ReactMessage));s.register(Arc::new(UseEmoji));s.register(Arc::new(Math));s.register(Arc::new(ComplexSolve));s}pub fn register(&mut self,t:Arc<dyn Tool>){self.map.insert(t.name().into(),t);}pub fn schemas(&self)->Vec<Value>{self.map.values().map(|t|json!({"type":"function","function":{"name":t.name(),"description":t.description(),"parameters":t.schema()}})).collect()}pub async fn call(&self,n:&str,c:&ToolContext,a:Value)->Result<String,SenaError>{self.map.get(n).ok_or_else(||SenaError::Tool(format!("unknown tool {n}")))?.run(c,a).await}}
 
 fn valid_klipy_url(raw:&str)->bool{
  let Ok(url)=reqwest::Url::parse(raw) else{return false};
@@ -171,6 +171,30 @@ struct Math;
  async fn run(&self,_:&ToolContext,a:Value)->Result<String,SenaError>{
   let expression=a["expression"].as_str().unwrap_or("");
   crate::math::evaluate(expression).map_err(SenaError::Tool)
+ }
+}
+
+
+struct ComplexSolve;
+#[async_trait]impl Tool for ComplexSolve{
+ fn name(&self)->&'static str{"complex_solve"}
+ fn description(&self)->&'static str{"Solve a complex-number square-root problem. Supply the real and imaginary components of z = x + yi. Returns both roots and verifies them by squaring. Example z = -5 - 12i: real=-5, imaginary=-12."}
+ fn schema(&self)->Value{schema(json!({
+  "operation":{"type":"string","enum":["square_root"],"description":"Currently supports square_root."},
+  "real":{"type":"number","description":"Real component x of z = x + yi."},
+  "imaginary":{"type":"number","description":"Imaginary component y of z = x + yi."}
+ }),&["operation","real","imaginary"])}
+ async fn run(&self,_:&ToolContext,a:Value)->Result<String,SenaError>{
+  if a["operation"].as_str()!=Some("square_root"){return Err(SenaError::Tool("unsupported complex operation".into()))}
+  let real=a["real"].as_f64().ok_or_else(||SenaError::Tool("real must be a number".into()))?;
+  let imaginary=a["imaginary"].as_f64().ok_or_else(||SenaError::Tool("imaginary must be a number".into()))?;
+  let roots=crate::math::complex_square_roots(real,imaginary).map_err(SenaError::Tool)?;
+  Ok(json!({
+   "input":{"real":real,"imaginary":imaginary},
+   "roots":[{"real":roots[0].0,"imaginary":roots[0].1},{"real":roots[1].0,"imaginary":roots[1].1}],
+   "verified":true,
+   "verification":"Both returned roots were squared and compared with the input within a scale-aware floating-point tolerance."
+  }).to_string())
  }
 }
 
