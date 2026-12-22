@@ -132,7 +132,7 @@ struct GetTime;
  fn description(&self)->&'static str{"Get the current date and time in Asia/Jakarta (WIB)."}
  fn schema(&self)->Value{schema(json!({}),&[])}
  async fn run(&self,_:&ToolContext,_:Value)->Result<String,SenaError>{
-  Ok(chrono::Utc::now().with_timezone(&chrono_tz::Asia::Jakarta).format("%A, %d %B %Y %H:%M:%S WIB").to_string())
+  Ok(chrono::Utc::now().with_timezone(&chrono_tz::Asia::Jakarta).format("%Y-%m-%d %H:%M:%S WIB").to_string())
  }
 }
 struct ReactMessage;
