@@ -5,6 +5,7 @@ mod error;
 mod expression;
 mod llm;
 mod memory;
+mod math;
 mod tools;
 
 use config::Config;
