@@ -2,7 +2,7 @@ use crate::{config::Config,error::SenaError,memory::MemoryStore};use async_trait
 pub struct ToolContext{pub discord:Context,pub channel:ChannelId,pub guild:Option<GuildId>,pub user:u64,pub input:String}
 #[async_trait]pub trait Tool:Send+Sync{fn name(&self)->&'static str;fn description(&self)->&'static str;fn schema(&self)->Value;async fn run(&self,c:&ToolContext,a:Value)->Result<String,SenaError>;}
 pub struct ToolRegistry{map:HashMap<String,Arc<dyn Tool>>}
-impl ToolRegistry{pub fn new(m:Arc<MemoryStore>,c:Config)->Self{let mut s=Self{map:HashMap::new()};s.register(Arc::new(GifSearch{key:c.klipy_api_key.clone()}));s.register(Arc::new(GifSend));s.register(Arc::new(StickerList));s.register(Arc::new(UseSticker));s.register(Arc::new(Remember{m:m.clone(),c:c.clone()}));s.register(Arc::new(Recall{m:m.clone(),c:c.clone()}));s.register(Arc::new(Forget{m,c}));s.register(Arc::new(GetTime));s.register(Arc::new(ReactMessage));s.register(Arc::new(UseEmoji));s}pub fn register(&mut self,t:Arc<dyn Tool>){self.map.insert(t.name().into(),t);}pub fn schemas(&self)->Vec<Value>{self.map.values().map(|t|json!({"type":"function","function":{"name":t.name(),"description":t.description(),"parameters":t.schema()}})).collect()}pub async fn call(&self,n:&str,c:&ToolContext,a:Value)->Result<String,SenaError>{self.map.get(n).ok_or_else(||SenaError::Tool(format!("unknown tool {n}")))?.run(c,a).await}}
+impl ToolRegistry{pub fn new(m:Arc<MemoryStore>,c:Config)->Self{let mut s=Self{map:HashMap::new()};s.register(Arc::new(GifSearch{key:c.klipy_api_key.clone()}));s.register(Arc::new(GifSend));s.register(Arc::new(StickerList));s.register(Arc::new(UseSticker));s.register(Arc::new(Remember{m:m.clone(),c:c.clone()}));s.register(Arc::new(Recall{m:m.clone(),c:c.clone()}));s.register(Arc::new(Forget{m,c}));s.register(Arc::new(GetTime));s.register(Arc::new(ReactMessage));s.register(Arc::new(UseEmoji));s.register(Arc::new(Math));s}pub fn register(&mut self,t:Arc<dyn Tool>){self.map.insert(t.name().into(),t);}pub fn schemas(&self)->Vec<Value>{self.map.values().map(|t|json!({"type":"function","function":{"name":t.name(),"description":t.description(),"parameters":t.schema()}})).collect()}pub async fn call(&self,n:&str,c:&ToolContext,a:Value)->Result<String,SenaError>{self.map.get(n).ok_or_else(||SenaError::Tool(format!("unknown tool {n}")))?.run(c,a).await}}
 
 fn valid_klipy_url(raw:&str)->bool{
  let Ok(url)=reqwest::Url::parse(raw) else{return false};
@@ -160,6 +160,17 @@ struct ReactMessage;
   let target=c.channel.message(&c.discord.http,MessageId::new(id)).await.map_err(|e|SenaError::Tool(format!("cannot access target message: {e}")))?;
   target.react(&c.discord.http,reaction).await.map_err(|e|SenaError::Tool(format!("reaction failed: {e}")))?;
   Ok("Reaction added.".into())
+ }
+}
+
+struct Math;
+#[async_trait]impl Tool for Math{
+ fn name(&self)->&'static str{"math"}
+ fn description(&self)->&'static str{"Evaluate a safe mathematical expression exactly with a deterministic parser. Supports arithmetic + - * / %, powers ^, parentheses, constants pi/e/tau, common functions sin/cos/tan/sqrt/abs/ln/log10/exp/floor/ceil/round, sin_deg/cos_deg/tan_deg, percent(value, percentage), factorial(n), min2(a,b), and max2(a,b). Trigonometric default functions use radians; *_deg functions use degrees."}
+ fn schema(&self)->Value{schema(json!({"expression":{"type":"string","minLength":1,"maxLength":512,"description":"A mathematical expression, e.g. (125 * 48) / 6, sqrt(144), percent(250, 15), or sin_deg(30)."}}),&["expression"])}
+ async fn run(&self,_:&ToolContext,a:Value)->Result<String,SenaError>{
+  let expression=a["expression"].as_str().unwrap_or("");
+  crate::math::evaluate(expression).map_err(SenaError::Tool)
  }
 }
 
