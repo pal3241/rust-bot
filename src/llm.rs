@@ -16,3 +16,33 @@ impl LlmClient{
  if !status.is_success(){return Err(SenaError::Provider(format!("HTTP {status}: {}",v.get("error").unwrap_or(&v))))}
  serde_json::from_value::<ApiResponse>(v).map_err(|e|SenaError::Provider(e.to_string()))?.choices.into_iter().next().map(|c|c.message).ok_or_else(||SenaError::Provider("empty choices".into()))}
 }
+
+#[cfg(test)]
+mod tests {
+ use super::*;
+ use serde_json::json;
+ use wiremock::{matchers::{method,path},Mock,MockServer,ResponseTemplate};
+ fn config(base_url:String)->Config{
+  Config{discord_token:"test".into(),api_key:"test-key".into(),model:"test-model".into(),base_url,klipy_api_key:None,owner_id:None,memory_file:":memory:".into(),max_tool_rounds:2}
+ }
+ #[tokio::test]
+ async fn parses_mocked_chat_completion(){
+  let server=MockServer::start().await;
+  Mock::given(method("POST")).and(path("/v1/chat/completions"))
+   .respond_with(ResponseTemplate::new(200).set_body_json(json!({"choices":[{"message":{"role":"assistant","content":"hello from mock"}}]})))
+   .mount(&server).await;
+  let client=LlmClient::new(config(format!("{}/v1",server.uri()))).unwrap();
+  let result=client.complete(&[ChatMessage{role:"user".into(),content:Some("hello".into()),tool_calls:None,tool_call_id:None}],&[]).await.unwrap();
+  assert_eq!(result.content.as_deref(),Some("hello from mock"));
+ }
+ #[tokio::test]
+ async fn reports_mocked_provider_http_error(){
+  let server=MockServer::start().await;
+  Mock::given(method("POST")).and(path("/v1/chat/completions"))
+   .respond_with(ResponseTemplate::new(429).set_body_json(json!({"error":{"message":"rate limit"}})))
+   .mount(&server).await;
+  let client=LlmClient::new(config(format!("{}/v1",server.uri()))).unwrap();
+  let error=client.complete(&[],&[]).await.unwrap_err();
+  assert!(error.to_string().contains("429"));
+ }
+}
