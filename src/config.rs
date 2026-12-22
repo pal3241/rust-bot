@@ -47,7 +47,7 @@ impl Config {
             owner_id: std::env::var("SENA_OWNER_ID")
                 .ok()
                 .and_then(|value| value.parse().ok()),
-            memory_file: env("MEMORY_FILE", "data/sena.json"),
+            memory_file: env("MEMORY_FILE", "data/sena.sqlite"),
             max_tool_rounds: env("AGENT_MAX_TOOL_ROUNDS", "5")
                 .parse::<usize>()
                 .unwrap_or(5)
