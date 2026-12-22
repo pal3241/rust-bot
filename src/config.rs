@@ -6,7 +6,7 @@ pub struct Config {
     pub api_key: String,
     pub model: String,
     pub base_url: String,
-    pub tenor_api_key: Option<String>,
+    pub klipy_api_key: Option<String>,
     pub owner_id: Option<u64>,
     pub memory_file: String,
     pub max_tool_rounds: usize,
@@ -43,7 +43,7 @@ impl Config {
             api_key,
             model,
             base_url,
-            tenor_api_key: std::env::var("TENOR_API_KEY").ok(),
+            klipy_api_key: std::env::var("KLIPY_API_KEY").ok(),
             owner_id: std::env::var("SENA_OWNER_ID")
                 .ok()
                 .and_then(|value| value.parse().ok()),
