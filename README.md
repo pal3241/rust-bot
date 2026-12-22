@@ -1,6 +1,6 @@
 # Sena Rust Bot
 
-Sena is being rebuilt as a Rust-native Discord AI agent. The first milestone focuses on text chat, native LLM tool calling, JSON-file memory, and contextual expressions.
+Sena is being rebuilt as a Rust-native Discord AI agent. The first milestone focuses on text chat, native LLM tool calling, SQLite memory, and contextual expressions.
 
 ## Current implementation
 
@@ -8,10 +8,10 @@ Sena is being rebuilt as a Rust-native Discord AI agent. The first milestone foc
 - OpenAI-compatible provider transport for **OpenRouter** and **NVIDIA NIM**.
 - Native function/tool calling with a configurable bounded multi-round loop.
 - Extensible Rust `Tool` trait and registry.
-- JSON-file conversation history scoped per Discord user and channel.
+- SQLite conversation history scoped per Discord user and channel.
 - Owner-only durable memory: remember, recall, and forget.
-- Atomic file replacement to reduce the risk of a partially written memory file.
-- Contextual emoji expression selected from the model's emotion marker.
+- SQLite WAL storage with bounded conversation history and soft-deleted owner memories.
+- Catalog-scored emoji expression selected through the use_emoji tool.
 - KLIPY GIF search and sending, with Search KLIPY attribution.
 - Guild sticker discovery and native sticker sending by sticker ID.
 
@@ -21,7 +21,7 @@ Sena is being rebuilt as a Rust-native Discord AI agent. The first milestone foc
 - Discord bot token with Message Content Intent enabled
 - OpenRouter or NVIDIA NIM API key
 - Optional KLIPY API key for GIF search
-- A writable, persistent directory for the JSON memory file
+- A writable, persistent directory for the SQLite database
 
 ## Setup
 
@@ -40,7 +40,7 @@ Memory is stored at `data/sena.json` by default. The file is created automatical
 
 KLIPY test keys are limited to 100 API requests per hour. Create a key in the [KLIPY Partner Panel](https://partner.klipy.com/). KLIPY requires attribution. Note that its integration policy says custom server-side requests require prior approval; confirm that a Discord bot backend is permitted with KLIPY before production use.\n\n## Storage notes
 
-Sena does not require SQLite or a hosted database. JSON is suitable for a small, low-traffic bot. The entire data file is loaded into memory and rewritten after each change, so it is not intended for large message archives or heavy concurrent traffic. Keep the file private and back it up.
+SQLite is embedded and requires no hosted database. WAL mode is enabled. Conversation history is capped at 100 stored messages per channel/user pair and 12 messages are loaded into each prompt. Owner memories are private and forgetting them soft-deletes matching records. Keep the database private and back it up.
 
 ## Agent tools
 
