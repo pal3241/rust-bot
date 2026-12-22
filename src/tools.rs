@@ -16,7 +16,7 @@ struct GifSearch{key:Option<String>}
   let endpoint=format!("https://api.klipy.com/api/v1/{}/gifs/search",key);
   let response=Client::new().get(endpoint)
    .query(&[("q",q),("page","1"),("per_page","5"),("locale","id_ID")])
-   .send().await?;
+   .send().await.map_err(|e|SenaError::Tool(format!("KLIPY request failed: {}",e.without_url())))?;
   let status=response.status();
   let raw=response.text().await?;
   let body:Value=serde_json::from_str(&raw).map_err(|e|{
