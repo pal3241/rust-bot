@@ -116,3 +116,34 @@ impl MemoryStore {
         }).await.map_err(|e|SenaError::Tool(format!("memory worker failed: {e}")))?
     }
 }
+
+#[cfg(test)]
+mod tests {
+ use super::MemoryStore;
+ use std::{fs,time::{SystemTime,UNIX_EPOCH}};
+ fn temp_db()->String{
+  let n=SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+  std::env::temp_dir().join(format!("sena-memory-{n}.sqlite")).to_string_lossy().into_owned()
+ }
+ #[tokio::test(flavor="multi_thread")]
+ async fn stores_bounded_history_and_soft_deletes_owner_memory(){
+  let path=temp_db();let store=MemoryStore::open(&path).unwrap();
+  store.remember(42,"prefers concise Indonesian replies","preference").await.unwrap();
+  assert_eq!(store.recall(42,"Indonesian").await.unwrap().len(),1);
+  assert_eq!(store.forget(42,"Indonesian").await.unwrap(),1);
+  assert!(store.recall(42,"").await.unwrap().is_empty());
+  for i in 0..15 {store.add_message(7,42,"tester","user",&format!("message-{i}")).await.unwrap();}
+  let history=store.history(7,42).await.unwrap();
+  assert_eq!(history.len(),12);
+  assert_eq!(history.first().unwrap().1,"message-3");
+  drop(store);
+  let _=fs::remove_file(&path);let _=fs::remove_file(format!("{path}-wal"));let _=fs::remove_file(format!("{path}-shm"));
+ }
+ #[tokio::test(flavor="multi_thread")]
+ async fn owner_memory_isolation_is_enforced(){
+  let path=temp_db();let store=MemoryStore::open(&path).unwrap();
+  store.remember(42,"private note","fact").await.unwrap();
+  assert!(store.recall(99,"").await.unwrap().is_empty());
+  drop(store);let _=fs::remove_file(&path);
+ }
+}
