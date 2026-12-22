@@ -13,7 +13,7 @@ Sena is being rebuilt as a Rust-native Discord AI agent. The first milestone foc
 - SQLite WAL storage with bounded conversation history and soft-deleted owner memories.
 - Catalog-scored emoji expression selected through the use_emoji tool.
 - KLIPY GIF search and sending, with Search KLIPY attribution.
-- Guild sticker discovery and native sticker sending by sticker ID.
+- Guild sticker discovery and native sticker sending by sticker ID, with channel and per-asset cooldowns.\n- Asia/Jakarta time and message reaction tools.\n- Per-channel sessions: 10-minute inactivity timeout, `sena stop`, and `sena quiet` / `sena quiet off`.
 
 ## Requirements
 
