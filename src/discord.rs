@@ -1,5 +1,14 @@
-use crate::{agent::Agent,config::Config};use serenity::{all::{Context,EventHandler,Message,Ready},async_trait};use std::sync::Arc;use tracing::{error,info};
-pub struct Handler{agent:Arc<Agent>,_cfg:Config}impl Handler{pub fn new(agent:Arc<Agent>,cfg:Config)->Self{Self{agent,_cfg:cfg}}}
+use crate::{agent::Agent,config::Config};
+use serenity::{all::{Context,EventHandler,Message,Ready},async_trait};
+use std::{collections::HashMap,sync::{Arc,Mutex},time::{SystemTime,UNIX_EPOCH}};
+use tracing::{error,info};
+
+const SESSION_TTL_SECS:u64=10*60;
+struct Session{user_id:u64,expires_at:u64,quiet:bool}
+pub struct Handler{agent:Arc<Agent>,_cfg:Config,sessions:Mutex<HashMap<u64,Session>>}
+impl Handler{
+ pub fn new(agent:Arc<Agent>,cfg:Config)->Self{Self{agent,_cfg:cfg,sessions:Mutex::new(HashMap::new())}}
+}
 #[async_trait]impl EventHandler for Handler{
  async fn ready(&self,_:Context,r:Ready){info!("Connected as {}",r.user.name);}
  async fn message(&self,ctx:Context,msg:Message){
@@ -9,44 +18,56 @@ pub struct Handler{agent:Arc<Agent>,_cfg:Config}impl Handler{pub fn new(agent:Ar
   let reply=msg.referenced_message.as_ref().is_some_and(|m|m.author.id==bot);
   let l=msg.content.to_lowercase();
   let wake=l.starts_with("sena ")||l.starts_with("sena,")||l.starts_with("sen ");
-  if !(mention||reply||wake){return;}
+  let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+  let channel=msg.channel_id.get();
+  let mut sessions=self.sessions.lock().unwrap_or_else(|e|e.into_inner());
+  sessions.retain(|_,s|s.expires_at>now);
+  let addressed=mention||reply||wake;
+  if addressed{
+   let command=l.trim();
+   if command=="sena stop"||command=="sen stop"{
+    sessions.remove(&channel);
+    let _=msg.channel_id.say(&ctx.http,"Sesi Sena di channel ini dihentikan.").await;
+    return;
+   }
+   if command=="sena quiet"||command=="sena quiet on"||command=="sena quiet off"{
+    let entry=sessions.entry(channel).or_insert(Session{user_id:msg.author.id.get(),expires_at:now+SESSION_TTL_SECS,quiet:false});
+    entry.user_id=msg.author.id.get();entry.expires_at=now+SESSION_TTL_SECS;
+    entry.quiet=if command.ends_with("off"){false}else{true};
+    let status=if entry.quiet{"Quiet mode aktif."}else{"Quiet mode nonaktif."};
+    let _=msg.channel_id.say(&ctx.http,status).await;return;
+   }
+   sessions.insert(channel,Session{user_id:msg.author.id.get(),expires_at:now+SESSION_TTL_SECS,quiet:false});
+  }else{
+   let Some(session)=sessions.get_mut(&channel) else{return};
+   if session.user_id!=msg.author.id.get()||session.quiet{return;}
+   session.expires_at=now+SESSION_TTL_SECS;
+  }
+  drop(sessions);
   let content=msg.content.split_whitespace().filter(|w|!w.starts_with("<@")).collect::<Vec<_>>().join(" ");
   let content=if content.trim().is_empty(){"Hello Sena".into()}else{content};
-
-  // Keep Discord's typing indicator active while the LLM and tools are running.
   let typing=msg.channel_id.start_typing(&ctx.http);
   match self.agent.respond(ctx.clone(),msg.channel_id,msg.guild_id,msg.author.id.get(),&msg.author.name,&content).await{
-   Ok(a)=>{
-    for chunk in split_discord_message(&a, 1900) {
-     let message=serenity::all::CreateMessage::new()
-      .content(chunk)
+   Ok(answer)=>{for chunk in split_discord_message(&answer,1900){
+    let message=serenity::all::CreateMessage::new().content(chunk)
       .allowed_mentions(serenity::all::CreateAllowedMentions::new());
-     if let Err(e)=msg.channel_id.send_message(&ctx.http,message).await {
-      error!("send: {e}");
-      break;
-     }
-    }
-   },
+    if let Err(e)=msg.channel_id.send_message(&ctx.http,message).await{error!("send: {e}");break;}
+   }},
    Err(e)=>{error!("agent: {e}");let _=msg.channel_id.say(&ctx.http,"Maaf, aku mengalami masalah saat memproses pesan itu.").await;}
   }
   drop(typing);
  }
 }
 
-
 fn split_discord_message(input:&str,limit:usize)->Vec<String>{
- let mut chunks=Vec::new();
- let mut current=String::new();
+ let mut chunks=Vec::new();let mut current=String::new();
  for word in input.split_inclusive(char::is_whitespace){
-  if current.chars().count()+word.chars().count()>limit && !current.is_empty(){
-   chunks.push(std::mem::take(&mut current));
-  }
+  if current.chars().count()+word.chars().count()>limit&&!current.is_empty(){chunks.push(std::mem::take(&mut current));}
   let mut rest=word;
-  while rest.chars().count()>limit {
+  while rest.chars().count()>limit{
    let split_at=rest.char_indices().nth(limit).map(|(i,_)|i).unwrap_or(rest.len());
    if !current.is_empty(){chunks.push(std::mem::take(&mut current));}
-   chunks.push(rest[..split_at].to_owned());
-   rest=&rest[split_at..];
+   chunks.push(rest[..split_at].to_owned());rest=&rest[split_at..];
   }
   current.push_str(rest);
  }
