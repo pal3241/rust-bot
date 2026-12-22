@@ -2,12 +2,80 @@ use crate::{config::Config,error::SenaError,memory::MemoryStore};use async_trait
 pub struct ToolContext{pub discord:Context,pub channel:ChannelId,pub guild:Option<GuildId>,pub user:u64,pub config:Config}
 #[async_trait]pub trait Tool:Send+Sync{fn name(&self)->&'static str;fn description(&self)->&'static str;fn schema(&self)->Value;async fn run(&self,c:&ToolContext,a:Value)->Result<String,SenaError>;}
 pub struct ToolRegistry{map:HashMap<String,Arc<dyn Tool>>}
-impl ToolRegistry{pub fn new(m:Arc<MemoryStore>,c:Config)->Self{let mut s=Self{map:HashMap::new()};s.register(Arc::new(GifSearch{key:c.tenor_api_key.clone()}));s.register(Arc::new(GifSend));s.register(Arc::new(StickerList));s.register(Arc::new(UseSticker));s.register(Arc::new(Remember{m:m.clone(),c:c.clone()}));s.register(Arc::new(Recall{m:m.clone(),c:c.clone()}));s.register(Arc::new(Forget{m,c}));s}pub fn register(&mut self,t:Arc<dyn Tool>){self.map.insert(t.name().into(),t);}pub fn schemas(&self)->Vec<Value>{self.map.values().map(|t|json!({"type":"function","function":{"name":t.name(),"description":t.description(),"parameters":t.schema()}})).collect()}pub async fn call(&self,n:&str,c:&ToolContext,a:Value)->Result<String,SenaError>{self.map.get(n).ok_or_else(||SenaError::Tool(format!("unknown tool {n}")))?.run(c,a).await}}
+impl ToolRegistry{pub fn new(m:Arc<MemoryStore>,c:Config)->Self{let mut s=Self{map:HashMap::new()};s.register(Arc::new(GifSearch{key:c.klipy_api_key.clone()}));s.register(Arc::new(GifSend));s.register(Arc::new(StickerList));s.register(Arc::new(UseSticker));s.register(Arc::new(Remember{m:m.clone(),c:c.clone()}));s.register(Arc::new(Recall{m:m.clone(),c:c.clone()}));s.register(Arc::new(Forget{m,c}));s}pub fn register(&mut self,t:Arc<dyn Tool>){self.map.insert(t.name().into(),t);}pub fn schemas(&self)->Vec<Value>{self.map.values().map(|t|json!({"type":"function","function":{"name":t.name(),"description":t.description(),"parameters":t.schema()}})).collect()}pub async fn call(&self,n:&str,c:&ToolContext,a:Value)->Result<String,SenaError>{self.map.get(n).ok_or_else(||SenaError::Tool(format!("unknown tool {n}")))?.run(c,a).await}}
 fn schema(p:Value,r:&[&str])->Value{json!({"type":"object","properties":p,"required":r,"additionalProperties":false})}
 struct GifSearch{key:Option<String>}
-#[async_trait]impl Tool for GifSearch{fn name(&self)->&'static str{"find_gif"}fn description(&self)->&'static str{"Search Tenor GIFs and return candidate URLs."}fn schema(&self)->Value{schema(json!({"query":{"type":"string"}}),&["query"])}async fn run(&self,_:&ToolContext,a:Value)->Result<String,SenaError>{let k=self.key.as_ref().ok_or_else(||SenaError::Tool("TENOR_API_KEY missing".into()))?;let q=a["query"].as_str().unwrap_or("");let v:Value=Client::new().get("https://tenor.googleapis.com/v2/search").query(&[("q",q),("key",k),("limit","5"),("contentfilter","high")]).send().await?.error_for_status()?.json().await?;let urls:Vec<String>=v["results"].as_array().into_iter().flatten().filter_map(|x|x["media_formats"]["gif"]["url"].as_str().map(str::to_owned)).take(5).collect();Ok(serde_json::to_string(&urls)?)}}
+#[async_trait]impl Tool for GifSearch{
+ fn name(&self)->&'static str{"find_gif"}
+ fn description(&self)->&'static str{"Search KLIPY for GIFs and return direct media URLs. Include the Search KLIPY attribution when presenting results."}
+ fn schema(&self)->Value{schema(json!({"query":{"type":"string"}}),&["query"])}
+ async fn run(&self,_:&ToolContext,a:Value)->Result<String,SenaError>{
+  let key=self.key.as_ref().ok_or_else(||SenaError::Tool("KLIPY_API_KEY missing".into()))?;
+  let q=a["query"].as_str().unwrap_or("").trim();
+  if q.is_empty(){return Err(SenaError::Tool("GIF search query is empty".into()))}
+  let endpoint=format!("https://api.klipy.com/api/v1/{}/gifs/search",key);
+  let response=Client::new().get(endpoint)
+   .query(&[("q",q),("page","1"),("per_page","5"),("locale","id_ID")])
+   .send().await?;
+  let status=response.status();
+  let body:Value=response.json().await?;
+  if !status.is_success(){return Err(SenaError::Tool(format!("KLIPY HTTP {status}: {}",body.get("message").or_else(||body.get("error")).unwrap_or(&body))))}
+  let items=body["data"].as_array().or_else(||body["results"].as_array())
+   .ok_or_else(||SenaError::Tool(format!("unexpected KLIPY response: {}",body)))?;
+  let mut urls=Vec::new();
+  for item in items{
+   if let Some(url)=find_klipy_media_url(item){
+    if !urls.contains(&url){urls.push(url);}
+   }
+   if urls.len()>=5{break;}
+  }
+  if urls.is_empty(){return Err(SenaError::Tool("KLIPY returned no usable GIF media URLs".into()))}
+  Ok(format!("{}\nAttribution: Search KLIPY (https://klipy.com)",serde_json::to_string(&urls)?))
+ }
+}
+fn find_klipy_media_url(v:&Value)->Option<String>{
+ for path in [
+  &["file","hd","gif","url"][..],&["file","md","gif","url"],&["file","sm","gif","url"],
+  &["media_formats","gif","url"],&["gif","url"],&["url"],&["src"]
+ ]{
+  let mut node=v;
+  for key in path{node=node.get(*key)?;}
+  if let Some(url)=node.as_str(){
+   if url.starts_with("https://") && (url.contains("klipy.com") || url.contains("klipy.net")){return Some(url.to_owned())}
+  }
+ }
+ find_klipy_media_url_in_children(v)
+}
+fn find_klipy_media_url_in_children(v:&Value)->Option<String>{
+ match v{
+  Value::Object(map)=>{
+   for (key,value) in map{
+    if matches!(key.as_str(),"url"|"src"|"gif_url"|"media_url"){
+     if let Some(url)=value.as_str(){
+      if url.starts_with("https://") && (url.contains("klipy.com") || url.contains("klipy.net")){return Some(url.to_owned())}
+     }
+    }
+    if let Some(found)=find_klipy_media_url_in_children(value){return Some(found)}
+   }
+   None
+  },
+  Value::Array(items)=>items.iter().find_map(find_klipy_media_url_in_children),
+  _=>None
+ }
+}
 struct GifSend;
-#[async_trait]impl Tool for GifSend{fn name(&self)->&'static str{"send_gif"}fn description(&self)->&'static str{"Send a Tenor GIF URL returned by find_gif."}fn schema(&self)->Value{schema(json!({"url":{"type":"string"}}),&["url"])}async fn run(&self,c:&ToolContext,a:Value)->Result<String,SenaError>{let u=a["url"].as_str().unwrap_or("");if !u.starts_with("https://")||!u.contains("tenor.com"){return Err(SenaError::Tool("only HTTPS Tenor URLs allowed".into()))}c.channel.say(&c.discord.http,u).await.map_err(|e|SenaError::Tool(e.to_string()))?;Ok("GIF sent".into())}}
+#[async_trait]impl Tool for GifSend{
+ fn name(&self)->&'static str{"send_gif"}
+ fn description(&self)->&'static str{"Send a direct KLIPY GIF media URL returned by find_gif, with required attribution."}
+ fn schema(&self)->Value{schema(json!({"url":{"type":"string"}}),&["url"])}
+ async fn run(&self,c:&ToolContext,a:Value)->Result<String,SenaError>{
+  let u=a["url"].as_str().unwrap_or("");
+  if !u.starts_with("https://")||!(u.contains("klipy.com")||u.contains("klipy.net")){
+   return Err(SenaError::Tool("only HTTPS KLIPY media URLs are allowed".into()))
+  }
+  c.channel.say(&c.discord.http,format!("{u}\nSearch KLIPY: https://klipy.com")).await.map_err(|e|SenaError::Tool(e.to_string()))?;
+  Ok("KLIPY GIF sent with attribution.".into())
+}}
 struct StickerList;
 #[async_trait]impl Tool for StickerList{fn name(&self)->&'static str{"list_stickers"}fn description(&self)->&'static str{"List stickers available in this server."}fn schema(&self)->Value{schema(json!({}),&[])}async fn run(&self,c:&ToolContext,_:Value)->Result<String,SenaError>{let g=c.guild.ok_or_else(||SenaError::Tool("server channel required".into()))?;let ss=c.discord.http.get_guild_stickers(g).await.map_err(|e|SenaError::Tool(e.to_string()))?;let v:Vec<Value>=ss.iter().map(|s|json!({"id":s.id.get().to_string(),"name":s.name,"description":s.description})).collect();Ok(serde_json::to_string(&v)?)}}
 struct UseSticker;
