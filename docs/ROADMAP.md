@@ -15,7 +15,7 @@
 - [x] GIF search/send and guild sticker discovery
 - [ ] Compile and runtime verification on Linux VPS
 - [x] Native sticker sending
-- [ ] Mocked provider integration tests
+- [x] Mocked provider integration tests added; CI execution pending
 
 ## Phase 2 — agent quality
 - [x] Per-channel session ownership, 10-minute timeout, quiet mode and stop command
