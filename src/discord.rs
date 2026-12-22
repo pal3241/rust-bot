@@ -27,6 +27,7 @@ impl Handler{
    let command=l.trim();
    if command=="sena stop"||command=="sen stop"{
     sessions.remove(&channel);
+    drop(sessions);
     let _=msg.channel_id.say(&ctx.http,"Sesi Sena di channel ini dihentikan.").await;
     return;
    }
@@ -35,6 +36,7 @@ impl Handler{
     entry.user_id=msg.author.id.get();entry.expires_at=now+SESSION_TTL_SECS;
     entry.quiet=if command.ends_with("off"){false}else{true};
     let status=if entry.quiet{"Quiet mode aktif."}else{"Quiet mode nonaktif."};
+    drop(sessions);
     let _=msg.channel_id.say(&ctx.http,status).await;return;
    }
    sessions.insert(channel,Session{user_id:msg.author.id.get(),expires_at:now+SESSION_TTL_SECS,quiet:false});
