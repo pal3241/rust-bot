@@ -12,6 +12,8 @@ pub enum SenaError {
     Json(#[from] serde_json::Error),
     #[error("provider: {0}")]
     Provider(String),
+    #[error("database: {0}")]
+    Database(#[from] rusqlite::Error),
     #[error("tool: {0}")]
     Tool(String),
 }
