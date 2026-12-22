@@ -46,6 +46,10 @@ Standard trigonometric functions use radians. The `*_deg` functions use degrees.
 | `sin_deg(30)` | `0.5` |
 | `factorial(5)` | `120` |
 
+## Complex numbers
+
+The `complex_solve` tool currently supports complex square roots. It accepts `operation="square_root"` plus numeric `real` and `imaginary` components for `z = real + imaginary*i`. It returns both roots, their components, and a verification flag. For example, `real=-5` and `imaginary=-12` returns `2 - 3i` and `-2 + 3i`. The implementation uses `num-complex` and verifies both candidates by squaring them.
+
 ## Future extensions
 
 Statistics, unit conversion, equation solving, symbolic algebra, calculus, and matrix operations are separate planned capabilities. They must not be advertised as supported by the current `math` tool until implemented and tested.
