@@ -1,8 +1,8 @@
-use crate::{config::Config,error::SenaError,memory::MemoryStore};use async_trait::async_trait;use reqwest::Client;use serde_json::{json,Value};use serenity::all::{ChannelId,Context,CreateMessage,GuildId,StickerId};use std::{collections::HashMap,sync::Arc};
-pub struct ToolContext{pub discord:Context,pub channel:ChannelId,pub guild:Option<GuildId>,pub user:u64,pub config:Config}
+use crate::{config::Config,error::SenaError,memory::MemoryStore};use async_trait::async_trait;use reqwest::Client;use serde_json::{json,Value};use serenity::all::{ChannelId,Context,CreateMessage,EmojiId,GuildId,MessageId,ReactionType,StickerId};use std::{collections::HashMap,sync::Arc};
+pub struct ToolContext{pub discord:Context,pub channel:ChannelId,pub guild:Option<GuildId>,pub user:u64}
 #[async_trait]pub trait Tool:Send+Sync{fn name(&self)->&'static str;fn description(&self)->&'static str;fn schema(&self)->Value;async fn run(&self,c:&ToolContext,a:Value)->Result<String,SenaError>;}
 pub struct ToolRegistry{map:HashMap<String,Arc<dyn Tool>>}
-impl ToolRegistry{pub fn new(m:Arc<MemoryStore>,c:Config)->Self{let mut s=Self{map:HashMap::new()};s.register(Arc::new(GifSearch{key:c.klipy_api_key.clone()}));s.register(Arc::new(GifSend));s.register(Arc::new(StickerList));s.register(Arc::new(UseSticker));s.register(Arc::new(Remember{m:m.clone(),c:c.clone()}));s.register(Arc::new(Recall{m:m.clone(),c:c.clone()}));s.register(Arc::new(Forget{m,c}));s}pub fn register(&mut self,t:Arc<dyn Tool>){self.map.insert(t.name().into(),t);}pub fn schemas(&self)->Vec<Value>{self.map.values().map(|t|json!({"type":"function","function":{"name":t.name(),"description":t.description(),"parameters":t.schema()}})).collect()}pub async fn call(&self,n:&str,c:&ToolContext,a:Value)->Result<String,SenaError>{self.map.get(n).ok_or_else(||SenaError::Tool(format!("unknown tool {n}")))?.run(c,a).await}}
+impl ToolRegistry{pub fn new(m:Arc<MemoryStore>,c:Config)->Self{let mut s=Self{map:HashMap::new()};s.register(Arc::new(GifSearch{key:c.klipy_api_key.clone()}));s.register(Arc::new(GifSend));s.register(Arc::new(StickerList));s.register(Arc::new(UseSticker));s.register(Arc::new(Remember{m:m.clone(),c:c.clone()}));s.register(Arc::new(Recall{m:m.clone(),c:c.clone()}));s.register(Arc::new(Forget{m,c}));s.register(Arc::new(GetTime));s.register(Arc::new(ReactMessage));s}pub fn register(&mut self,t:Arc<dyn Tool>){self.map.insert(t.name().into(),t);}pub fn schemas(&self)->Vec<Value>{self.map.values().map(|t|json!({"type":"function","function":{"name":t.name(),"description":t.description(),"parameters":t.schema()}})).collect()}pub async fn call(&self,n:&str,c:&ToolContext,a:Value)->Result<String,SenaError>{self.map.get(n).ok_or_else(||SenaError::Tool(format!("unknown tool {n}")))?.run(c,a).await}}
 fn schema(p:Value,r:&[&str])->Value{json!({"type":"object","properties":p,"required":r,"additionalProperties":false})}
 struct GifSearch{key:Option<String>}
 #[async_trait]impl Tool for GifSearch{
@@ -103,3 +103,41 @@ struct Recall{m:Arc<MemoryStore>,c:Config}
 #[async_trait]impl Tool for Recall{fn name(&self)->&'static str{"recall_memory"}fn description(&self)->&'static str{"Recall private owner memories."}fn schema(&self)->Value{schema(json!({"query":{"type":"string"}}),&["query"])}async fn run(&self,c:&ToolContext,a:Value)->Result<String,SenaError>{if self.c.owner_id!=Some(c.user){return Err(SenaError::Tool("owner-only".into()))}let v=self.m.recall(c.user,a["query"].as_str().unwrap_or("")).await?;Ok(v.join("\n"))}}
 struct Forget{m:Arc<MemoryStore>,c:Config}
 #[async_trait]impl Tool for Forget{fn name(&self)->&'static str{"forget_memory"}fn description(&self)->&'static str{"Delete owner memories matching a keyword."}fn schema(&self)->Value{schema(json!({"query":{"type":"string"}}),&["query"])}async fn run(&self,c:&ToolContext,a:Value)->Result<String,SenaError>{if self.c.owner_id!=Some(c.user){return Err(SenaError::Tool("owner-only".into()))}let q=a["query"].as_str().unwrap_or("");if q.len()<3{return Err(SenaError::Tool("query too short".into()))}Ok(format!("Deleted {} memories",self.m.forget(c.user,q).await?))}}
+
+struct GetTime;
+#[async_trait]impl Tool for GetTime{
+ fn name(&self)->&'static str{"get_time"}
+ fn description(&self)->&'static str{"Get the current date and time in Asia/Jakarta (WIB)."}
+ fn schema(&self)->Value{schema(json!({}),&[])}
+ async fn run(&self,_:&ToolContext,_:Value)->Result<String,SenaError>{
+  Ok(chrono::Utc::now().with_timezone(&chrono_tz::Asia::Jakarta).format("%A, %d %B %Y %H:%M:%S WIB").to_string())
+ }
+}
+struct ReactMessage;
+#[async_trait]impl Tool for ReactMessage{
+ fn name(&self)->&'static str{"react_message"}
+ fn description(&self)->&'static str{"React to a message in this channel using a Unicode emoji or a custom emoji mention such as <:name:123>."}
+ fn schema(&self)->Value{schema(json!({"message_id":{"type":"string"},"emoji":{"type":"string"}}),&["message_id","emoji"])}
+ async fn run(&self,c:&ToolContext,a:Value)->Result<String,SenaError>{
+  let raw_id=a["message_id"].as_str().unwrap_or("");
+  let id=raw_id.parse::<u64>().map_err(|_|SenaError::Tool("invalid message ID".into()))?;
+  let raw=a["emoji"].as_str().unwrap_or("").trim();
+  if raw.is_empty()||raw.len()>128{return Err(SenaError::Tool("invalid emoji".into()))}
+  let reaction=if raw.starts_with("<:")||raw.starts_with("<a:"){
+   let animated=raw.starts_with("<a:");
+   let parts:Vec<&str>=raw.trim_start_matches('<').trim_end_matches('>').split(':').collect();
+   if parts.len()!=3 || (parts[0]!="a"&&parts[0]!="") || parts[1].is_empty(){
+    return Err(SenaError::Tool("custom emoji must look like <:name:id> or <a:name:id>".into()))
+   }
+   let emoji_id=parts[2].parse::<u64>().map_err(|_|SenaError::Tool("invalid custom emoji ID".into()))?;
+   ReactionType::Custom{id:EmojiId::new(emoji_id),name:Some(parts[1].to_owned()),animated}
+  }else{
+   if raw.chars().any(char::is_control){return Err(SenaError::Tool("invalid Unicode emoji".into()))}
+   ReactionType::Unicode(raw.to_owned())
+  };
+  c.channel.message(&c.discord.http,MessageId::new(id)).await.map_err(|e|SenaError::Tool(format!("cannot access target message: {e}")))?;
+  c.channel.message(&c.discord.http,MessageId::new(id)).await.map_err(|e|SenaError::Tool(e.to_string()))?
+   .react(&c.discord.http,reaction).await.map_err(|e|SenaError::Tool(format!("reaction failed: {e}")))?;
+  Ok("Reaction added.".into())
+ }
+}
