@@ -1,8 +1,28 @@
-use crate::{config::Config,error::SenaError,memory::MemoryStore};use async_trait::async_trait;use reqwest::Client;use serde_json::{json,Value};use serenity::all::{ChannelId,Context,CreateMessage,EmojiId,GuildId,MessageId,ReactionType,StickerId};use std::{collections::HashMap,sync::Arc};
+use crate::{config::Config,error::SenaError,memory::MemoryStore};use async_trait::async_trait;use reqwest::Client;use serde_json::{json,Value};use serenity::all::{ChannelId,Context,CreateMessage,EmojiId,GuildId,MessageId,ReactionType,StickerId};use std::{collections::HashMap,sync::{Arc,Mutex,OnceLock},time::{Duration,Instant}};
 pub struct ToolContext{pub discord:Context,pub channel:ChannelId,pub guild:Option<GuildId>,pub user:u64}
 #[async_trait]pub trait Tool:Send+Sync{fn name(&self)->&'static str;fn description(&self)->&'static str;fn schema(&self)->Value;async fn run(&self,c:&ToolContext,a:Value)->Result<String,SenaError>;}
 pub struct ToolRegistry{map:HashMap<String,Arc<dyn Tool>>}
 impl ToolRegistry{pub fn new(m:Arc<MemoryStore>,c:Config)->Self{let mut s=Self{map:HashMap::new()};s.register(Arc::new(GifSearch{key:c.klipy_api_key.clone()}));s.register(Arc::new(GifSend));s.register(Arc::new(StickerList));s.register(Arc::new(UseSticker));s.register(Arc::new(Remember{m:m.clone(),c:c.clone()}));s.register(Arc::new(Recall{m:m.clone(),c:c.clone()}));s.register(Arc::new(Forget{m,c}));s.register(Arc::new(GetTime));s.register(Arc::new(ReactMessage));s.register(Arc::new(UseEmoji));s}pub fn register(&mut self,t:Arc<dyn Tool>){self.map.insert(t.name().into(),t);}pub fn schemas(&self)->Vec<Value>{self.map.values().map(|t|json!({"type":"function","function":{"name":t.name(),"description":t.description(),"parameters":t.schema()}})).collect()}pub async fn call(&self,n:&str,c:&ToolContext,a:Value)->Result<String,SenaError>{self.map.get(n).ok_or_else(||SenaError::Tool(format!("unknown tool {n}")))?.run(c,a).await}}
+
+fn valid_klipy_url(raw:&str)->bool{
+ let Ok(url)=reqwest::Url::parse(raw) else{return false};
+ if url.scheme()!="https"{return false;}
+ matches!(url.host_str(),Some("klipy.com"|"www.klipy.com"|"klipy.net"|"www.klipy.net"))
+ || url.host_str().is_some_and(|h|h.ends_with(".klipy.com")||h.ends_with(".klipy.net"))
+}
+fn enforce_asset_cooldown(channel:u64,kind:&str,asset:&str,channel_secs:u64,asset_secs:u64)->Result<(),SenaError>{
+ static LAST:OnceLock<Mutex<HashMap<(u64,String),Instant>>>=OnceLock::new();
+ let mut last=LAST.get_or_init(||Mutex::new(HashMap::new())).lock().unwrap_or_else(|e|e.into_inner());
+ let now=Instant::now();let channel_key=(channel,format!("{kind}:channel"));let asset_key=(channel,format!("{kind}:{asset}"));
+ if last.get(&channel_key).is_some_and(|t|now.duration_since(*t)<Duration::from_secs(channel_secs)){
+  return Err(SenaError::Tool(format!("{kind} channel cooldown is active")));
+ }
+ if last.get(&asset_key).is_some_and(|t|now.duration_since(*t)<Duration::from_secs(asset_secs)){
+  return Err(SenaError::Tool(format!("{kind} asset cooldown is active")));
+ }
+ last.insert(channel_key,now);last.insert(asset_key,now);Ok(())
+}
+
 fn schema(p:Value,r:&[&str])->Value{json!({"type":"object","properties":p,"required":r,"additionalProperties":false})}
 struct GifSearch{key:Option<String>}
 #[async_trait]impl Tool for GifSearch{
@@ -45,7 +65,7 @@ fn find_klipy_media_url(v:&Value)->Option<String>{
   let mut node=Some(v);
   for key in path{node=node.and_then(|value|value.get(*key));}
   if let Some(url)=node.and_then(Value::as_str){
-   if url.starts_with("https://") && (url.contains("klipy.com") || url.contains("klipy.net")){return Some(url.to_owned())}
+   if valid_klipy_url(url){return Some(url.to_owned())}
   }
  }
  find_klipy_media_url_in_children(v)
@@ -74,9 +94,10 @@ struct GifSend;
  fn schema(&self)->Value{schema(json!({"url":{"type":"string"}}),&["url"])}
  async fn run(&self,c:&ToolContext,a:Value)->Result<String,SenaError>{
   let u=a["url"].as_str().unwrap_or("");
-  if !u.starts_with("https://")||!(u.contains("klipy.com")||u.contains("klipy.net")){
+  if !valid_klipy_url(u){
    return Err(SenaError::Tool("only HTTPS KLIPY media URLs are allowed".into()))
   }
+  enforce_asset_cooldown(c.channel.get(),"gif",u,30,180)?;
   c.channel.say(&c.discord.http,format!("{u}\nSearch KLIPY: https://klipy.com")).await.map_err(|e|SenaError::Tool(e.to_string()))?;
   Ok("KLIPY GIF sent with attribution.".into())
 }}
@@ -93,6 +114,7 @@ struct UseSticker;
   let id=raw.parse::<u64>().map_err(|_|SenaError::Tool("invalid sticker ID".into()))?;
   let stickers=c.discord.http.get_guild_stickers(g).await.map_err(|e|SenaError::Tool(e.to_string()))?;
   if !stickers.iter().any(|st|st.id.get()==id){return Err(SenaError::Tool("sticker is not available in this server".into()))}
+  enforce_asset_cooldown(c.channel.get(),"sticker",&id.to_string(),15,120)?;
   c.channel.send_message(&c.discord.http,CreateMessage::new().sticker_id(StickerId::new(id))).await.map_err(|e|SenaError::Tool(e.to_string()))?;
   Ok("Sticker sent.".into())
  }
