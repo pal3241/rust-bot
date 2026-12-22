@@ -51,3 +51,16 @@ The registry contains `find_gif`, `send_gif`, `list_stickers`, `use_sticker`, `r
 STT, Whisper, TTS, RVC, voice gateway, vision, music, scheduler, and dashboard are intentionally out of scope for now.
 
 See [Architecture](docs/ARCHITECTURE.md) and [Roadmap](docs/ROADMAP.md).
+
+
+## Math tool
+
+Sena exposes a deterministic `math` tool for numerical work. Examples:
+
+- `math("(125 * 48) / 6")` → `1000`
+- `math("sqrt(144)")` → `12`
+- `math("percent(250, 15)")` → `37.5`
+- `math("sin_deg(30)")` → `0.5`
+- `math("factorial(10)")` → `3628800`
+
+The evaluator accepts arithmetic, parentheses, powers (`^`), constants (`pi`, `e`, `tau`), common trigonometric and numeric functions, and the custom helpers `sin_deg`, `cos_deg`, `tan_deg`, `percent`, `factorial`, `min2`, and `max2`. Standard trigonometric functions use radians; the `_deg` variants use degrees. Expressions are limited to 512 characters, evaluated by a parser (not `eval`), and non-finite results are rejected. See [Math Engine](docs/MATH_ENGINE.md) for the supported syntax and limitations.
