@@ -10,52 +10,40 @@ impl MemoryStore {
         if let Some(parent) = path.parent() {
             if !parent.as_os_str().is_empty() { fs::create_dir_all(parent)?; }
         }
-        let store = Self { path };
-        store.with_db(|db| {
-            db.execute_batch("PRAGMA journal_mode=WAL;
-                PRAGMA foreign_keys=ON;
-                CREATE TABLE IF NOT EXISTS messages (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    channel_id TEXT NOT NULL,
-                    user_id TEXT NOT NULL,
-                    username TEXT NOT NULL,
-                    role TEXT NOT NULL,
-                    content TEXT NOT NULL,
-                    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-                );
-                CREATE INDEX IF NOT EXISTS idx_messages_channel_user_id
-                    ON messages(channel_id, user_id, id);
-                CREATE TABLE IF NOT EXISTS memories (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    owner_id TEXT NOT NULL,
-                    category TEXT NOT NULL DEFAULT 'fact',
-                    content TEXT NOT NULL,
-                    normalized_content TEXT NOT NULL,
-                    importance REAL NOT NULL DEFAULT 0.5,
-                    confidence REAL NOT NULL DEFAULT 1.0,
-                    source TEXT NOT NULL DEFAULT 'explicit',
-                    visibility TEXT NOT NULL DEFAULT 'private',
-                    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-                    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-                    last_accessed_at TEXT,
-                    access_count INTEGER NOT NULL DEFAULT 0,
-                    active INTEGER NOT NULL DEFAULT 1,
-                    pinned INTEGER NOT NULL DEFAULT 0
-                );
-                CREATE INDEX IF NOT EXISTS idx_memories_owner_active
-                    ON memories(owner_id, active, id);")?;
-            Ok(())
-        })?;
-        Ok(store)
-    }
-
-    fn with_db<T: Send + 'static>(&self, f: impl FnOnce(&Connection) -> Result<T, SenaError> + Send + 'static) -> Result<T, SenaError> {
-        let path = self.path.clone();
-        tokio::task::block_in_place(|| {
-            let db = Connection::open(path)?;
-            db.busy_timeout(std::time::Duration::from_secs(5))?;
-            f(&db)
-        })
+        let db = Connection::open(&path)?;
+        db.execute_batch("PRAGMA journal_mode=WAL;
+            PRAGMA foreign_keys=ON;
+            CREATE TABLE IF NOT EXISTS messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                channel_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                username TEXT NOT NULL,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+            );
+            CREATE INDEX IF NOT EXISTS idx_messages_channel_user_id
+                ON messages(channel_id, user_id, id);
+            CREATE TABLE IF NOT EXISTS memories (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                owner_id TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT 'fact',
+                content TEXT NOT NULL,
+                normalized_content TEXT NOT NULL,
+                importance REAL NOT NULL DEFAULT 0.5,
+                confidence REAL NOT NULL DEFAULT 1.0,
+                source TEXT NOT NULL DEFAULT 'explicit',
+                visibility TEXT NOT NULL DEFAULT 'private',
+                created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+                updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+                last_accessed_at TEXT,
+                access_count INTEGER NOT NULL DEFAULT 0,
+                active INTEGER NOT NULL DEFAULT 1,
+                pinned INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS idx_memories_owner_active
+                ON memories(owner_id, active, id);")?;
+        Ok(Self { path })
     }
 
     pub async fn add_message(&self, channel_id:u64, user_id:u64, username:&str, role:&str, content:&str) -> Result<(),SenaError> {
