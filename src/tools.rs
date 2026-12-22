@@ -38,7 +38,7 @@ struct GifSearch{key:Option<String>}
    .query(&[("q",q),("page","1"),("per_page","5"),("locale","id_ID")])
    .send().await.map_err(|e|SenaError::Tool(format!("KLIPY request failed: {}",e.without_url())))?;
   let status=response.status();
-  let raw=response.text().await?;
+  let raw=response.text().await.map_err(|e|SenaError::Tool(format!("KLIPY response read failed: {}",e.without_url())))?;
   let body:Value=serde_json::from_str(&raw).map_err(|e|{
    let preview:String=raw.chars().take(800).collect();
    SenaError::Tool(format!("KLIPY HTTP {status}: invalid JSON response: {e}; body: {preview}"))
