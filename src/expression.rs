@@ -20,3 +20,20 @@ pub fn select_emoji(emotion:&str,intent:&str,intensity:f32)->Option<String>{
  scored.sort_by(|a,b|b.1.total_cmp(&a.1));scored.truncate(catalog.policy.top_k);
  scored.first().map(|(a,_)|{let _=&a.id;a.value.clone()})
 }
+
+#[cfg(test)]
+mod tests {
+ use super::select_emoji;
+ #[test]
+ fn selects_matching_emotion() {
+  assert_eq!(select_emoji("happy","greeting",0.8).as_deref(),Some("😊"));
+ }
+ #[test]
+ fn unrelated_emotion_has_no_candidate() {
+  assert_eq!(select_emoji("fearful","greeting",0.8),None);
+ }
+ #[test]
+ fn clamps_intensity_and_keeps_safe_catalog() {
+  assert_eq!(select_emoji("thinking","analysis",5.0).as_deref(),Some("🤔"));
+ }
+}
