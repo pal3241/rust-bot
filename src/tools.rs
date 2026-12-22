@@ -2,7 +2,7 @@ use crate::{config::Config,error::SenaError,memory::MemoryStore};use async_trait
 pub struct ToolContext{pub discord:Context,pub channel:ChannelId,pub guild:Option<GuildId>,pub user:u64}
 #[async_trait]pub trait Tool:Send+Sync{fn name(&self)->&'static str;fn description(&self)->&'static str;fn schema(&self)->Value;async fn run(&self,c:&ToolContext,a:Value)->Result<String,SenaError>;}
 pub struct ToolRegistry{map:HashMap<String,Arc<dyn Tool>>}
-impl ToolRegistry{pub fn new(m:Arc<MemoryStore>,c:Config)->Self{let mut s=Self{map:HashMap::new()};s.register(Arc::new(GifSearch{key:c.klipy_api_key.clone()}));s.register(Arc::new(GifSend));s.register(Arc::new(StickerList));s.register(Arc::new(UseSticker));s.register(Arc::new(Remember{m:m.clone(),c:c.clone()}));s.register(Arc::new(Recall{m:m.clone(),c:c.clone()}));s.register(Arc::new(Forget{m,c}));s.register(Arc::new(GetTime));s.register(Arc::new(ReactMessage));s}pub fn register(&mut self,t:Arc<dyn Tool>){self.map.insert(t.name().into(),t);}pub fn schemas(&self)->Vec<Value>{self.map.values().map(|t|json!({"type":"function","function":{"name":t.name(),"description":t.description(),"parameters":t.schema()}})).collect()}pub async fn call(&self,n:&str,c:&ToolContext,a:Value)->Result<String,SenaError>{self.map.get(n).ok_or_else(||SenaError::Tool(format!("unknown tool {n}")))?.run(c,a).await}}
+impl ToolRegistry{pub fn new(m:Arc<MemoryStore>,c:Config)->Self{let mut s=Self{map:HashMap::new()};s.register(Arc::new(GifSearch{key:c.klipy_api_key.clone()}));s.register(Arc::new(GifSend));s.register(Arc::new(StickerList));s.register(Arc::new(UseSticker));s.register(Arc::new(Remember{m:m.clone(),c:c.clone()}));s.register(Arc::new(Recall{m:m.clone(),c:c.clone()}));s.register(Arc::new(Forget{m,c}));s.register(Arc::new(GetTime));s.register(Arc::new(ReactMessage));s.register(Arc::new(UseEmoji));s}pub fn register(&mut self,t:Arc<dyn Tool>){self.map.insert(t.name().into(),t);}pub fn schemas(&self)->Vec<Value>{self.map.values().map(|t|json!({"type":"function","function":{"name":t.name(),"description":t.description(),"parameters":t.schema()}})).collect()}pub async fn call(&self,n:&str,c:&ToolContext,a:Value)->Result<String,SenaError>{self.map.get(n).ok_or_else(||SenaError::Tool(format!("unknown tool {n}")))?.run(c,a).await}}
 fn schema(p:Value,r:&[&str])->Value{json!({"type":"object","properties":p,"required":r,"additionalProperties":false})}
 struct GifSearch{key:Option<String>}
 #[async_trait]impl Tool for GifSearch{
@@ -139,5 +139,17 @@ struct ReactMessage;
   c.channel.message(&c.discord.http,MessageId::new(id)).await.map_err(|e|SenaError::Tool(e.to_string()))?
    .react(&c.discord.http,reaction).await.map_err(|e|SenaError::Tool(format!("reaction failed: {e}")))?;
   Ok("Reaction added.".into())
+ }
+}
+
+struct UseEmoji;
+#[async_trait]impl Tool for UseEmoji{
+ fn name(&self)->&'static str{"use_emoji"}
+ fn description(&self)->&'static str{"Choose a safe emoji from Sena's expression catalog based on emotion, intent, and intensity."}
+ fn schema(&self)->Value{schema(json!({"emotion":{"type":"string"},"intent":{"type":"string"},"intensity":{"type":"number","minimum":0,"maximum":1}}),&["emotion","intent","intensity"])}
+ async fn run(&self,_:&ToolContext,a:Value)->Result<String,SenaError>{
+  let emotion=a["emotion"].as_str().unwrap_or("");let intent=a["intent"].as_str().unwrap_or("");
+  let intensity=a["intensity"].as_f64().unwrap_or(0.5) as f32;
+  crate::expression::select_emoji(emotion,intent,intensity).ok_or_else(||SenaError::Tool("no safe expression matched that emotion and intent".into()))
  }
 }
