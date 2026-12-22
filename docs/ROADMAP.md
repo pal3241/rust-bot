@@ -13,6 +13,7 @@
 - [x] Bounded SQLite history and soft-delete owner memories
 - [x] Catalog-scored emoji expression and use_emoji tool
 - [x] Deterministic math(expression) tool with bounded safe parser and unit tests
+- [x] Complex square-root solver with numerical verification and tests
 - [x] GIF search/send and guild sticker discovery
 - [ ] Compile and runtime verification on Linux VPS
 - [x] Native sticker sending
