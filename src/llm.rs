@@ -7,10 +7,14 @@ use crate::{config::Config,error::SenaError};use reqwest::Client;use serde::{Des
 impl LlmClient{
  pub fn new(cfg:Config)->Result<Self,SenaError>{Ok(Self{http:Client::builder().timeout(Duration::from_secs(45)).build()?,cfg})}
  pub async fn complete(&self,msg:&[ChatMessage],tools:&[Value])->Result<ChatMessage,SenaError>{let mut body=serde_json::json!({"model":self.cfg.model,"messages":msg,"temperature":0.7});if !tools.is_empty(){body["tools"]=Value::Array(tools.to_vec());body["tool_choice"]=Value::String("auto".into());}
- let res=self.http.post(format!("{}/chat/completions",self.cfg.base_url.trim_end_matches('/'))).bearer_auth(&self.cfg.api_key).header(reqwest::header::ACCEPT, "application/json").header(reqwest::header::ACCEPT_ENCODING, "identity").json(&body).send().await?;let status=res.status();
+ let res=self.http.post(format!("{}/chat/completions",self.cfg.base_url.trim_end_matches('/'))).bearer_auth(&self.cfg.api_key).header(reqwest::header::ACCEPT, "application/json").header(reqwest::header::ACCEPT_ENCODING, "identity").header(reqwest::header::CONNECTION, "close").json(&body).send().await?;let status=res.status();
  let content_type=res.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v|v.to_str().ok()).unwrap_or("unknown").to_owned();
  let request_id=res.headers().get("x-request-id").or_else(||res.headers().get("x-openrouter-id")).and_then(|v|v.to_str().ok()).unwrap_or("unavailable").to_owned();
- let raw=res.text().await.map_err(|e|SenaError::Provider(format!("HTTP {status}: failed to read provider response body (content-type: {content_type}, request-id: {request_id}): {}",e.without_url())))?;
+ let content_encoding=res.headers().get(reqwest::header::CONTENT_ENCODING).and_then(|v|v.to_str().ok()).unwrap_or("identity").to_owned();
+ let content_length=res.headers().get(reqwest::header::CONTENT_LENGTH).and_then(|v|v.to_str().ok()).unwrap_or("unknown").to_owned();
+ let transfer_encoding=res.headers().get(reqwest::header::TRANSFER_ENCODING).and_then(|v|v.to_str().ok()).unwrap_or("none").to_owned();
+ let server=res.headers().get(reqwest::header::SERVER).and_then(|v|v.to_str().ok()).unwrap_or("unknown").to_owned();
+ let raw=res.text().await.map_err(|e|SenaError::Provider(format!("HTTP {status}: failed to read provider response body (content-type: {content_type}, content-encoding: {content_encoding}, content-length: {content_length}, transfer-encoding: {transfer_encoding}, server: {server}, request-id: {request_id}): {}",e.without_url())))?;
  let v:Value=serde_json::from_str(&raw).map_err(|e|{
   let preview:String=raw.chars().take(800).collect();
   SenaError::Provider(format!("HTTP {status}: invalid JSON response: {e}; body: {preview}"))
