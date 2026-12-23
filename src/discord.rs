@@ -20,32 +20,45 @@ impl Handler{
   let wake=l.starts_with("sena ")||l.starts_with("sena,")||l.starts_with("sen ");
   let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
   let channel=msg.channel_id.get();
-  let mut sessions=self.sessions.lock().unwrap_or_else(|e|e.into_inner());
-  sessions.retain(|_,s|s.expires_at>now);
-  let addressed=mention||reply||wake;
-  if addressed{
-   let command=l.trim();
-   if command=="sena stop"||command=="sen stop"{
-    sessions.remove(&channel);
-    drop(sessions);
-    let _=msg.channel_id.say(&ctx.http,"Sesi Sena di channel ini dihentikan.").await;
+  enum SessionAction{Continue,Notify(&'static str),Ignore}
+  let command=l.trim();
+  let action={
+   let mut sessions=self.sessions.lock().unwrap_or_else(|e|e.into_inner());
+   sessions.retain(|_,s|s.expires_at>now);
+   if addressed{
+    if command=="sena stop"||command=="sen stop"{
+     sessions.remove(&channel);
+     SessionAction::Notify("Sesi Sena di channel ini dihentikan.")
+    }else if command=="sena quiet"||command=="sena quiet on"||command=="sena quiet off"{
+     let entry=sessions.entry(channel).or_insert(Session{user_id:msg.author.id.get(),expires_at:now+SESSION_TTL_SECS,quiet:false});
+     entry.user_id=msg.author.id.get();
+     entry.expires_at=now+SESSION_TTL_SECS;
+     entry.quiet=if command.ends_with("off"){false}else{true};
+     let status=if entry.quiet{"Quiet mode aktif."}else{"Quiet mode nonaktif."};
+     SessionAction::Notify(status)
+    }else{
+     sessions.insert(channel,Session{user_id:msg.author.id.get(),expires_at:now+SESSION_TTL_SECS,quiet:false});
+     SessionAction::Continue
+    }
+   }else if let Some(session)=sessions.get_mut(&channel){
+    if session.user_id!=msg.author.id.get()||session.quiet{
+     SessionAction::Ignore
+    }else{
+     session.expires_at=now+SESSION_TTL_SECS;
+     SessionAction::Continue
+    }
+   }else{
+    SessionAction::Ignore
+   }
+  };
+  match action{
+   SessionAction::Notify(message)=>{
+    let _=msg.channel_id.say(&ctx.http,message).await;
     return;
-   }
-   if command=="sena quiet"||command=="sena quiet on"||command=="sena quiet off"{
-    let entry=sessions.entry(channel).or_insert(Session{user_id:msg.author.id.get(),expires_at:now+SESSION_TTL_SECS,quiet:false});
-    entry.user_id=msg.author.id.get();entry.expires_at=now+SESSION_TTL_SECS;
-    entry.quiet=if command.ends_with("off"){false}else{true};
-    let status=if entry.quiet{"Quiet mode aktif."}else{"Quiet mode nonaktif."};
-    drop(sessions);
-    let _=msg.channel_id.say(&ctx.http,status).await;return;
-   }
-   sessions.insert(channel,Session{user_id:msg.author.id.get(),expires_at:now+SESSION_TTL_SECS,quiet:false});
-  }else{
-   let Some(session)=sessions.get_mut(&channel) else{return};
-   if session.user_id!=msg.author.id.get()||session.quiet{return;}
-   session.expires_at=now+SESSION_TTL_SECS;
+   },
+   SessionAction::Ignore=>return,
+   SessionAction::Continue=>{}
   }
-  drop(sessions);
   let content=msg.content.split_whitespace().filter(|w|!w.starts_with("<@")).collect::<Vec<_>>().join(" ");
   let content=if content.trim().is_empty(){"Hello Sena".into()}else{content};
   let typing=msg.channel_id.start_typing(&ctx.http);
