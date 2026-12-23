@@ -1,13 +1,11 @@
 use crate::{agent::Agent,config::Config};
 use serenity::{all::{Context,EventHandler,Message,Ready},async_trait};
-use std::{collections::HashMap,sync::{Arc,Mutex},time::{SystemTime,UNIX_EPOCH}};
+use std::sync::Arc;
 use tracing::{error,info};
 
-const SESSION_TTL_SECS:u64=10*60;
-struct Session{user_id:u64,expires_at:u64,quiet:bool}
-pub struct Handler{agent:Arc<Agent>,_cfg:Config,sessions:Mutex<HashMap<u64,Session>>}
+pub struct Handler{agent:Arc<Agent>,_cfg:Config}
 impl Handler{
- pub fn new(agent:Arc<Agent>,cfg:Config)->Self{Self{agent,_cfg:cfg,sessions:Mutex::new(HashMap::new())}}
+ pub fn new(agent:Arc<Agent>,cfg:Config)->Self{Self{agent,_cfg:cfg}}
 }
 #[async_trait]impl EventHandler for Handler{
  async fn ready(&self,_:Context,r:Ready){info!("Connected as {}",r.user.name);}
@@ -16,50 +14,8 @@ impl Handler{
   let bot=ctx.cache.current_user().id;
   let mention=msg.mentions.iter().any(|u|u.id==bot);
   let reply=msg.referenced_message.as_ref().is_some_and(|m|m.author.id==bot);
-  let l=msg.content.to_lowercase();
-  let wake=l.starts_with("sena ")||l.starts_with("sena,")||l.starts_with("sen ");
-  let addressed=mention||reply||wake;
-  let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-  let channel=msg.channel_id.get();
-  enum SessionAction{Continue,Notify(&'static str),Ignore}
-  let command=l.trim();
-  let action={
-   let mut sessions=self.sessions.lock().unwrap_or_else(|e|e.into_inner());
-   sessions.retain(|_,s|s.expires_at>now);
-   if addressed{
-    if command=="sena stop"||command=="sen stop"{
-     sessions.remove(&channel);
-     SessionAction::Notify("Sesi Sena di channel ini dihentikan.")
-    }else if command=="sena quiet"||command=="sena quiet on"||command=="sena quiet off"{
-     let entry=sessions.entry(channel).or_insert(Session{user_id:msg.author.id.get(),expires_at:now+SESSION_TTL_SECS,quiet:false});
-     entry.user_id=msg.author.id.get();
-     entry.expires_at=now+SESSION_TTL_SECS;
-     entry.quiet=if command.ends_with("off"){false}else{true};
-     let status=if entry.quiet{"Quiet mode aktif."}else{"Quiet mode nonaktif."};
-     SessionAction::Notify(status)
-    }else{
-     sessions.insert(channel,Session{user_id:msg.author.id.get(),expires_at:now+SESSION_TTL_SECS,quiet:false});
-     SessionAction::Continue
-    }
-   }else if let Some(session)=sessions.get_mut(&channel){
-    if session.user_id!=msg.author.id.get()||session.quiet{
-     SessionAction::Ignore
-    }else{
-     session.expires_at=now+SESSION_TTL_SECS;
-     SessionAction::Continue
-    }
-   }else{
-    SessionAction::Ignore
-   }
-  };
-  match action{
-   SessionAction::Notify(message)=>{
-    let _=msg.channel_id.say(&ctx.http,message).await;
-    return;
-   },
-   SessionAction::Ignore=>return,
-   SessionAction::Continue=>{}
-  }
+  // Sena only responds to direct mentions or replies to Sena.
+  if !mention&&!reply{return;}
   let content=msg.content.split_whitespace().filter(|w|!w.starts_with("<@")).collect::<Vec<_>>().join(" ");
   let content=if content.trim().is_empty(){"Hello Sena".into()}else{content};
   let typing=msg.channel_id.start_typing(&ctx.http);
