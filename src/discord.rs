@@ -101,9 +101,9 @@ mod tests{
  }
  #[test]
  fn converts_latex_delimiters_and_common_symbols(){
-  let output=discord_plain_text(r"$$x^5+1=0$$ and \\(a\\) \pi \times 2");
+  let output=discord_plain_text(r"$$x^5+1=0$$ and \(a\) \pi \times 2");
   assert!(!output.contains('$'));
-  assert!(!output.contains(r"\\("));
+  assert!(!output.contains(r"\("));
   assert!(output.contains("π"));
   assert!(output.contains("×"));
  }
