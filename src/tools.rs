@@ -1,4 +1,4 @@
-use crate::{config::Config,error::SenaError,memory::MemoryStore};use async_trait::async_trait;use reqwest::Client;use serde_json::{json,Value};use serenity::all::{ChannelId,Context,CreateMessage,EmojiId,GuildId,MessageId,ReactionType,StickerId};use std::{collections::HashMap,sync::{Arc,Mutex,OnceLock},time::{Duration,Instant}};
+use crate::{config::Config,error::SenaError,memory::MemoryStore};use async_trait::async_trait;use reqwest::Client;use serde_json::{json,Value};use serenity::all::{ChannelId,Context,CreateAttachment,CreateMessage,EmojiId,GuildId,MessageId,ReactionType,StickerId};use std::{collections::HashMap,sync::{Arc,Mutex,OnceLock},time::{Duration,Instant}};
 pub struct ToolContext{pub discord:Context,pub channel:ChannelId,pub guild:Option<GuildId>,pub user:u64,pub input:String}
 #[async_trait]pub trait Tool:Send+Sync{fn name(&self)->&'static str;fn description(&self)->&'static str;fn schema(&self)->Value;async fn run(&self,c:&ToolContext,a:Value)->Result<String,SenaError>;}
 pub struct ToolRegistry{map:HashMap<String,Arc<dyn Tool>>}
@@ -90,16 +90,23 @@ fn find_klipy_media_url_in_children(v:&Value)->Option<String>{
 struct GifSend;
 #[async_trait]impl Tool for GifSend{
  fn name(&self)->&'static str{"send_gif"}
- fn description(&self)->&'static str{"Send a direct KLIPY GIF media URL returned by find_gif, with required attribution."}
+ fn description(&self)->&'static str{"Upload the actual KLIPY GIF as a Discord attachment. Never post its media URL or a KLIPY webpage link. Include plain-text attribution: GIF via KLIPY."}
  fn schema(&self)->Value{schema(json!({"url":{"type":"string"}}),&["url"])}
  async fn run(&self,c:&ToolContext,a:Value)->Result<String,SenaError>{
   let u=a["url"].as_str().unwrap_or("");
-  if !valid_klipy_url(u){
-   return Err(SenaError::Tool("only HTTPS KLIPY media URLs are allowed".into()))
-  }
+  if !valid_klipy_url(u){return Err(SenaError::Tool("only HTTPS KLIPY media URLs are allowed".into()))}
   enforce_asset_cooldown(c.channel.get(),"gif",u,30,180)?;
-  c.channel.say(&c.discord.http,format!("{u}\nSearch KLIPY: https://klipy.com")).await.map_err(|e|SenaError::Tool(e.to_string()))?;
-  Ok("KLIPY GIF sent with attribution.".into())
+  let response=Client::new().get(u).timeout(Duration::from_secs(30)).send().await
+   .map_err(|e|SenaError::Tool(format!("KLIPY GIF download failed: {}",e.without_url())))?;
+  let status=response.status();
+  if !status.is_success(){return Err(SenaError::Tool(format!("KLIPY GIF download returned HTTP {status}")))}
+  let bytes=response.bytes().await.map_err(|e|SenaError::Tool(format!("KLIPY GIF body read failed: {}",e.without_url())))?;
+  if bytes.is_empty()||bytes.len()>8*1024*1024{return Err(SenaError::Tool("GIF file is empty or exceeds the 8 MiB upload limit".into()))}
+  let attachment=CreateAttachment::bytes(bytes,"sena.gif");
+  c.channel.send_message(&c.discord.http,CreateMessage::new().content("GIF via KLIPY").add_file(attachment)).await
+   .map_err(|e|SenaError::Tool(format!("Discord GIF upload failed: {e}")))?;
+  Ok("GIF uploaded directly as a Discord attachment with KLIPY attribution. No URL was posted.".into())
+ }
 }}
 struct StickerList;
 #[async_trait]impl Tool for StickerList{fn name(&self)->&'static str{"list_stickers"}fn description(&self)->&'static str{"List stickers available in this server."}fn schema(&self)->Value{schema(json!({}),&[])}async fn run(&self,c:&ToolContext,_:Value)->Result<String,SenaError>{let g=c.guild.ok_or_else(||SenaError::Tool("server channel required".into()))?;let ss=c.discord.http.get_guild_stickers(g).await.map_err(|e|SenaError::Tool(e.to_string()))?;let v:Vec<Value>=ss.iter().map(|s|json!({"id":s.id.get().to_string(),"name":s.name,"description":s.description})).collect();Ok(serde_json::to_string(&v)?)}}
