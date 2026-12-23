@@ -107,7 +107,7 @@ struct GifSend;
    .map_err(|e|SenaError::Tool(format!("Discord GIF upload failed: {e}")))?;
   Ok("GIF uploaded directly as a Discord attachment with KLIPY attribution. No URL was posted.".into())
  }
-}}
+}
 struct StickerList;
 #[async_trait]impl Tool for StickerList{fn name(&self)->&'static str{"list_stickers"}fn description(&self)->&'static str{"List stickers available in this server."}fn schema(&self)->Value{schema(json!({}),&[])}async fn run(&self,c:&ToolContext,_:Value)->Result<String,SenaError>{let g=c.guild.ok_or_else(||SenaError::Tool("server channel required".into()))?;let ss=c.discord.http.get_guild_stickers(g).await.map_err(|e|SenaError::Tool(e.to_string()))?;let v:Vec<Value>=ss.iter().map(|s|json!({"id":s.id.get().to_string(),"name":s.name,"description":s.description})).collect();Ok(serde_json::to_string(&v)?)}}
 struct UseSticker;
