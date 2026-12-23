@@ -18,6 +18,7 @@ impl Handler{
   let reply=msg.referenced_message.as_ref().is_some_and(|m|m.author.id==bot);
   let l=msg.content.to_lowercase();
   let wake=l.starts_with("sena ")||l.starts_with("sena,")||l.starts_with("sen ");
+  let addressed=mention||reply||wake;
   let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
   let channel=msg.channel_id.get();
   enum SessionAction{Continue,Notify(&'static str),Ignore}
