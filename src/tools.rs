@@ -27,7 +27,7 @@ fn schema(p:Value,r:&[&str])->Value{json!({"type":"object","properties":p,"requi
 struct GifSearch{key:Option<String>}
 #[async_trait]impl Tool for GifSearch{
  fn name(&self)->&'static str{"find_gif"}
- fn description(&self)->&'static str{"Search KLIPY for GIFs and return direct media URLs. Include the Search KLIPY attribution when presenting results."}
+ fn description(&self)->&'static str{"Search KLIPY for GIFs. Pass a selected media URL to send_gif; never show raw media URLs or KLIPY webpage links to the user. Use plain-text attribution only."}
  fn schema(&self)->Value{schema(json!({"query":{"type":"string"}}),&["query"])}
  async fn run(&self,_:&ToolContext,a:Value)->Result<String,SenaError>{
   let key=self.key.as_ref().ok_or_else(||SenaError::Tool("KLIPY_API_KEY missing".into()))?;
